@@ -1,0 +1,16 @@
+{
+  "name": "2dto3d-skills",
+  "description": "Free skills from 2dto3D: make realistic 3D product models from photos with your own AI agent and Blender.",
+  "owner": {
+    "name": "2dto3D",
+    "url": "https://2dto3d.app"
+  },
+  "plugins": [
+    {
+      "name": "2dto3d",
+      "source": "./",
+      "description": "Make realistic 3D product models (GLB) from photos with your own AI agent and Blender, then host them free on 2dto3D.",
+      "version": "0.2.0"
+    }
+  ]
+}
