@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "2dto3d": {
+      "type": "http",
+      "url": "https://mcp.2dto3d.app/mcp"
+    }
+  }
+}

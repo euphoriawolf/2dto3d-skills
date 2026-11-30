@@ -18,7 +18,7 @@ Free agent skills from [2dto3D](https://2dto3d.app). Your AI agent makes a reali
 
 ## Install
 
-**Claude Code**
+**Claude Code** (installs both skills and connects the 2dto3D MCP server)
 
 ```
 /plugin marketplace add euphoriawolf/2dto3d-skills
@@ -46,6 +46,12 @@ The agent builds the model, checks the renders, and gives you the viewer, AR and
 Soft products with deep folds, and products that need every side to be real, are better with
 2dto3D Pro. Pro makes the most realistic model from the photos in about 5 minutes, for $2 a
 model. See https://2dto3d.app/pricing.
+
+## Privacy
+
+The `2dto3d` MCP server (`https://mcp.2dto3d.app/mcp`) is run by 2dto3D. Privacy policy:
+https://2dto3d.app/privacy. The `photo-to-model` skill runs on your own computer and sends
+nothing to 2dto3D unless you host a model.
 
 ## Licence
 

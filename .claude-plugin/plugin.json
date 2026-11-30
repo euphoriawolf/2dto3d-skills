@@ -1,10 +1,22 @@
 {
   "name": "2dto3d",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Make realistic 3D product models (GLB) from photos with your own AI agent and Blender, then host them free on 2dto3D with a viewer, AR and an embed.",
-  "author": { "name": "2dto3D", "url": "https://2dto3d.app" },
+  "author": {
+    "name": "2dto3D",
+    "url": "https://2dto3d.app"
+  },
   "homepage": "https://2dto3d.app/mcp",
   "repository": "https://github.com/euphoriawolf/2dto3d-skills",
   "license": "MIT",
-  "keywords": ["3d", "blender", "glb", "image-to-3d", "ar", "product", "mcp"]
+  "keywords": [
+    "3d",
+    "blender",
+    "glb",
+    "image-to-3d",
+    "ar",
+    "product",
+    "mcp"
+  ],
+  "privacyPolicyUrl": "https://2dto3d.app/privacy"
 }
