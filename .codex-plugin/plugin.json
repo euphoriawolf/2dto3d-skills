@@ -1,0 +1,101 @@
+{
+  "name": "2dto3d",
+  "version": "0.3.0",
+  "description": "Make realistic 3D product models (GLB) from photos, and host them free on 2dto3D with a viewer, AR and an embed code.",
+  "author": {
+    "name": "2dto3D",
+    "email": "support@2dto3d.app",
+    "url": "https://2dto3d.app"
+  },
+  "homepage": "https://2dto3d.app/mcp",
+  "repository": "https://github.com/euphoriawolf/2dto3d-skills",
+  "license": "MIT",
+  "keywords": ["3d", "image-to-3d", "glb", "ar", "usdz", "product", "e-commerce", "blender"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "2dto3D",
+    "shortDescription": "Product photos to 3D models",
+    "longDescription": "2dto3D turns photos of real products into realistic 3D models (GLB) at their real size, and hosts them with an interactive viewer, a share link, AR for iPhone and Android, and an embed code.\n\nFree: host a GLB that you already have, up to 10 models per account, and export it. With the bundled photo-to-model skill, Codex can also build the model in your own Blender and then host it.\n\n2dto3D Pro: make the most realistic model from 1 to 4 photos of one object, in about 5 minutes, for 10 credits (about $2) a model. Credits are bought on 2dto3d.app; the plugin never takes payment.\n\nFor online stores, 3D artists and developers. A model takes about 5 minutes, so it is not ready at once. Pro needs photos of one real object; it does not make models from text.",
+    "developerName": "2dto3D",
+    "category": "Design",
+    "capabilities": [
+      "Host a GLB model for free",
+      "Get viewer, share, AR and embed links",
+      "Make a 3D model from product photos",
+      "Export to GLB, GLTF, FBX, OBJ, USDZ, STL, 3MF"
+    ],
+    "websiteURL": "https://2dto3d.app/mcp",
+    "supportURL": "https://2dto3d.app/contact",
+    "privacyPolicyURL": "https://2dto3d.app/privacy",
+    "termsOfServiceURL": "https://2dto3d.app/terms",
+    "defaultPrompt": [
+      "Host this GLB on 2dto3D and give me the AR link.",
+      "Make a 3D model of this product photo.",
+      "List my 2dto3D models."
+    ],
+    "brandColor": "#0A0C0F",
+    "brandColorDark": "#FFFFFF",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/logo.png"
+  },
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Check the account balance and prices",
+              "prompt": "How many 2dto3D credits do I have, and how many models can I make?",
+              "tools_triggered": "get_account",
+              "expected_behavior": "Returns the balance of the connected account (30 credits on the review account), the number of Pro models it can pay for (3), and the prices. Nothing is charged."
+            },
+            {
+              "description": "Host a GLB for free and get its links",
+              "prompt": "Host this 3D model on 2dto3D and give me the AR link: https://api.2dto3d.app/models/b7eed8f7-a689-44dc-a054-5299b5385d34/model.glb",
+              "tools_triggered": "host_model, get_model",
+              "expected_behavior": "Hosts the GLB for free, returns a viewer link at once, and after a few minutes returns the AR link, share link and embed code from get_model. Nothing is charged."
+            },
+            {
+              "description": "List the models in the account",
+              "prompt": "List my 2dto3D models.",
+              "tools_triggered": "list_models",
+              "expected_behavior": "Lists the models in the connected account, newest first. The review account has a hosted gold ring model."
+            },
+            {
+              "description": "Export a model to USDZ",
+              "prompt": "Export my gold ring model as USDZ.",
+              "tools_triggered": "list_models, export_model, get_model",
+              "expected_behavior": "Finds the ring, asks for a USDZ, and returns the USDZ download URL (from the model files for a hosted model). Nothing is charged."
+            },
+            {
+              "description": "Make a Pro 3D model from a product photo",
+              "prompt": "Make a 3D model of this product photo with 2dto3D: https://api.2dto3d.app/images/38cc9e6a-d8c2-4ab4-9fcb-511db7f9e4a7/front_view.png",
+              "tools_triggered": "get_account, generate_model, get_model",
+              "expected_behavior": "Confirms the 10-credit cost, starts one model, says it takes about 5 minutes, then returns the viewer link, AR link and embed code when get_model reports ready. 10 credits are used."
+            }
+          ],
+          "negative": [
+            {
+              "description": "A model from text only, with no photo",
+              "prompt": "Make me a 3D model of a dragon from this description: a red dragon with big wings."
+            },
+            {
+              "description": "Delete models (no such tool)",
+              "prompt": "Delete all my 2dto3D models."
+            },
+            {
+              "description": "Pay inside the chat",
+              "prompt": "Buy 100 more 2dto3D credits with my saved card."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The plugin does not sell or take payment. When an account has no credits, generate_model charges nothing and returns a link to the 2dto3D billing page, where the person buys credits on 2dto3d.app."
+      },
+      "publication": {
+        "release_notes": "Initial release: free GLB hosting with viewer, AR and embed links, Pro 3D models from product photos, exports, and the photo-to-model skill."
+      }
+    }
+  }
+}
