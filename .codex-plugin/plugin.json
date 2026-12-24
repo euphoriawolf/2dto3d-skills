@@ -1,6 +1,6 @@
 {
   "name": "2dto3d",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Make realistic 3D product models (GLB) from photos, and host them free on 2dto3D with a viewer, AR and an embed code.",
   "author": {
     "name": "2dto3D",

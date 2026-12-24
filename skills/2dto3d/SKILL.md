@@ -7,7 +7,7 @@ description: Make realistic 3D models (GLB) from photos of real objects with the
 
 2dto3D makes a realistic 3D model from photos of one real object. Each model has an
 interactive viewer, an AR link for phones, an embed code, and export to other formats. The
-model is in metres, at the real size of the object.
+model is in metres.
 
 ## Setup
 
@@ -20,10 +20,12 @@ not available, read `https://2dto3d.app/llms.txt` and do the setup steps in it.
 |---|---|---|
 | `get_account` | Free | Shows the balance, the prices and the link to buy credits. |
 | `create_upload` | Free | Makes an upload slot for a local photo. |
+| `check_photo` | Free | Measures a photo and shows it to you, before you spend credits. |
 | `generate_model` | 10 credits (about $2) | Starts a model from 1 to 4 photos of one object. |
 | `get_model` | Free | Shows the progress, the links and the file URLs. |
 | `show_model` | Free | Shows a model to the user in a 3D viewer inside the chat. |
 | `list_models` | Free | Lists the models in the account. |
+| `resize_model` | Free | Gives a finished model its real size, from one dimension in centimetres. |
 | `export_model` | Free | Every format is free. A new format takes about one minute. |
 | `host_model` | Free (10 models) | Hosts a GLB that you made (for example in Blender): viewer, share link, AR and embed. |
 
@@ -70,17 +72,34 @@ Use the first method that you can use:
 3. If you cannot run commands, call `create_upload`. Give `upload_page_url` to the user. Ask
    the user to upload the photo on that page and to tell you after the upload.
 
-Then call `generate_model` with `upload_ids: ["<upload_id>"]`. An upload slot expires after
+Then call `check_photo` with the `upload_id`, and `generate_model` with
+`upload_ids: ["<upload_id>"]`. An upload slot expires after
 one hour.
 
 ## Workflow: make a model from a photo
 
 1. Call `get_account`. If `models_remaining` is 0, give the user `billing_url` and stop.
 2. Send the photo to 2dto3D.
-3. Call `generate_model`. Keep the `id`.
-4. Call `get_model` with the `id` every 30 seconds. Tell the user the progress. The
+3. Call `check_photo` and look at the photo. If something is wrong, tell the user before you
+   continue.
+4. Call `generate_model`. Keep the `id`.
+5. Call `get_model` with the `id` every 30 seconds. Tell the user the progress. The
    `packshot_images` appear before the model is complete.
-5. When `ready` is true, give the user `links.view_url` and `links.ar_url`.
+6. When `ready` is true, give the user `links.view_url` and `links.ar_url`.
+7. Compare `size_cm` with the object. If it is wrong, correct it with `resize_model`.
+
+## Workflow: correct the size of a model
+
+AR shows a model at its size, and a 3D print uses it. The size of a generated model is an
+estimate from the photo.
+
+1. Ask the user for one real dimension. One dimension is enough, because the shape stays
+   the same.
+2. Call `resize_model` with the `id`, `cm` and `side` (`height`, `width`, `depth` or `longest`).
+   1 inch is 2.54 cm.
+3. Call `get_model` every 30 seconds until `ready` is true.
+4. The viewer link, the AR link and the embed code stay the same. The file URLs change. Get them
+   from `get_model` again.
 
 ## Workflow: put a model into Blender
 
@@ -99,8 +118,8 @@ Use this workflow when the Blender MCP server is also connected.
    bpy.ops.import_scene.gltf(filepath=path)
    ```
 
-4. Do not change the scale of the model unless the user asks. The model is already at the
-   real size of the object.
+4. Do not change the scale of the model in Blender unless the user asks. If the size is wrong,
+   use `resize_model`, then import the new file.
 
 ## Workflow: show a model on a web page or in AR
 
@@ -116,6 +135,11 @@ Call `export_model` with the `id` and one format: `glb`, `gltf`, `fbx`, `obj`, `
 `stl` or `3mf`. If the result has a `url`, the file is ready. If the result has the status
 `"processing"`, call `get_model` again after one minute and look in `exports`.
 
+- `stl` and `3mf` are in millimetres, for a 3D printer.
+- `gltf` and `obj` can be zip files that contain the textures.
+- A model that you hosted has every format except `fbx`.
+- After `resize_model`, ask for each format again. An `fbx` keeps the first size.
+
 ## Errors
 
 | `error` | What to do |
@@ -124,6 +148,8 @@ Call `export_model` with the `id` and one format: `glb`, `gltf`, `fbx`, `obj`, `
 | `spend_cap_reached` | Stop. Tell the user. The limit resets at 00:00 UTC. |
 | `unauthorized` | Tell the user to connect 2dto3D again in the agent settings. |
 | `invalid_input` | Read the message. Correct the input. Then try again. |
+| `model_busy` | Call `get_model` every 30 seconds until `ready` is true. Then try again. |
+| `resize_limit` | Stop. The model had 10 size changes, which is the limit. |
 | `not_found` | Make sure that the `id` is correct. Use `list_models` to find it. |
 | `rate_limited` | Wait one minute. Then try again. |
 
@@ -134,7 +160,6 @@ clearer photo.
 
 - 2dto3D optimizes for realism, not speed. A model takes about 5 minutes.
 - The size comes from what the object looks like. A photo on a plain background has no size
-  reference, so a toy or a replica can get the size of the real object. Tell the user to
-  examine the size of such objects.
-- `host_model` does not change the size of a model. Make sure that the GLB is in metres before you
-  host it.
+  reference, so a toy or a replica can get the size of the real object. Correct it with
+  `resize_model`.
+- `host_model` keeps the size of your GLB. Make sure that the GLB is in metres before you host it.
