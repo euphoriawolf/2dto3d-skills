@@ -1,4 +1,4 @@
-"""Silhouette overlap between product photos and the rendered model (skill v0.3).
+"""Silhouette overlap between product photos and the rendered model (skill v0.4).
 
 Usage:
   python3 compare.py RENDER_DIR PHOTO.png [PHOTO.png ...]

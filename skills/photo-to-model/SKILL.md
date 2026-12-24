@@ -1,33 +1,41 @@
 ---
 name: photo-to-model
-description: Build a realistic 3D model (GLB) of a real product from product photos, in the user's own Blender, at the real size of the product, then host it on 2dto3D for a free viewer, share link, AR and embed. Use when the user gives a product photo and wants a 3D model, a GLB, an AR view or an embed code, and Blender 5.1 or later is installed.
+description: Build a realistic 3D model (GLB) of a real product from product photos, in the user's own Blender, at the real size of the product, then host it on 2dto3D for a free viewer, share link, AR and embed. Also draw an exact part from dimensions with CAD code (STEP, STL, GLB) for a 3D printer or a machine shop. Use when the user gives a product photo and wants a 3D model, a GLB, an AR view or an embed code, or gives dimensions and wants a bracket, an enclosure, a mount or another part.
 license: MIT
 ---
 
-# Photo to model (2dto3D skill, v0.3)
+# Photo to model (2dto3D skill, v0.4)
 
-You build the model with Blender Python, headless. A fixed harness renders the exported GLB and
-measures it. You fix what the renders show, then you host the model on 2dto3D.
+You build the model with code, on the user's computer: Blender Python for a product, CAD code for a
+part with exact dimensions. A fixed harness renders the exported GLB, and a judge measures it and
+says when to stop. You fix what they show, then you host the model on 2dto3D.
 
 `SKILL_DIR` below is the folder that holds this file. The helpers are in `SKILL_DIR/scripts/`.
 If you only have this file, download the helpers from
 `https://2dto3d.app/skills/photo-to-model/scripts/<name>` (render_check.py, compare.py,
-measure.py, prep_texture.py, bl_util.py) into a `scripts/` folder next to your work.
+measure.py, prep_texture.py, bl_util.py, doctor.py, judge.py, cad_util.py) into a `scripts/` folder next to your work.
 
 ## Before you start
 
-- **Blender:** run `blender --version`. You need 5.1 or later. On macOS the binary is often
-  `/Applications/Blender.app/Contents/MacOS/Blender`. If there is no Blender, tell the user to
-  install it from blender.org and stop.
-- **Python with Pillow and numpy** for the photo helpers (Blender's own Python has no Pillow).
-  If `python3 -c "import PIL, numpy"` fails, run the helpers with
-  `uv run --with pillow --with numpy python3 SKILL_DIR/scripts/<helper>.py ...`. Do not install
-  packages into the user's system Python.
+- **Tools:** run `python3 SKILL_DIR/scripts/doctor.py`. It finds Blender 5.1 or later and the Python
+  packages, and it installs nothing. Use `blender.path` as `blender`. Use `photo.run` in place of
+  `python3` for measure.py, prep_texture.py and compare.py. If `install` is not empty, give the user
+  those lines and wait. Do not install packages into the user's system Python.
 - **The real size.** Ask the user for one real dimension and which one it is (length, width or
   height). Use a known standard first if there is one: a ring size, a shoe size, a bottle volume.
   If the user does not know, use a typical size for the product and say which size you used.
 - **Check the brief against the photos.** If they disagree (the brief says round, the photo
   shows oval), follow the photo and tell the user.
+
+## Choose the route
+
+| What the user wants | Route |
+|---|---|
+| A part with exact dimensions: a bracket, a mount, an enclosure, a spacer, a knob | CAD. See "Parts with exact dimensions". It does not need Blender. |
+| A product from a photo that is round, boxy or softly curved | Blender. See "The loop". |
+| A soft, organic shape with deep folds, fur or knit, or every side must be real | Say that this skill gives a weak result, and offer 2dto3D Pro. |
+
+If a photo shows a simple part and the user gives its dimensions, use CAD.
 
 ## Rest position and front
 
@@ -99,12 +107,19 @@ a typical ratio and tell the user that it is a guess:
    angle before you correct the shape. To see one part larger, add `--only PART_NAME`.
    Read `check/report.json` (size, lowest point, material values, problems) and
    `check/compare.json`.
-8. **Fix the largest visible difference first:** shape, then proportions, then materials, then
-   detail. Save each round as `model_r1.glb`, `model_r2.glb`, and keep the best one. Go back to
-   step 5.
+8. **Judge the round.** Save it as `model_r1.glb`, `model_r2.glb`, then run:
+   `python3 SKILL_DIR/scripts/judge.py model_r1.glb --known height=0.80 --look different`
+   Give `--known` the dimension that the user gave, in metres. `--look` is what you saw in step 7:
+   `match`, `different`, or `same` if this round changed nothing that you can see. Add
+   `--for print` if the user wants to print the model.
+9. **Do what `decision` says.**
+   - `continue`: fix `next`, then go back to step 5. Fix the largest visible difference first:
+     shape, then proportions, then materials, then detail.
+   - `done`: deliver this round.
+   - `stop`: deliver `best_model`, and tell the user what is still wrong.
 
-**Stop** when two rounds give no visible change, when the model matches the photos, or after
-6 rounds (about 30 minutes). Do not keep going to move a score.
+The judge stops after two rounds with no visible change, or after 6 rounds (about 30 minutes). Do
+not keep going to move a score. Do not say `match` to end the loop: look at the pairs first.
 
 ## Reading the checks
 
@@ -121,6 +136,41 @@ a typical ratio and tell the user that it is a guess:
   own light, so a projected photo often looks grey or dark. Adjust the texture if they differ.
 - **Metals look darker in the harness than in a light-tent photo.** Do not over-brighten gold:
   linear base colour about (1.0, 0.77, 0.34), metallic 1, roughness 0.15 to 0.3.
+
+## Parts with exact dimensions
+
+Use build123d, a CAD library for Python. The result is an exact solid.
+
+1. List every dimension that you need. Ask the user for the ones that they did not give, in one
+   message. For a part that must fit another part, ask for the clearance. If the user does not
+   know, use 0.2 mm on each side for a 3D print, and say so.
+2. Write `part.py`, in millimetres, Z up, with the front toward -Y. Put each dimension in a named
+   variable at the top, so that the user can change it:
+   ```python
+   import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "SKILL_DIR/scripts")
+   from build123d import *
+   from cad_util import export_part
+
+   width, depth, height, thick, hole = 60, 40, 50, 5, 5
+   part = Pos(0, 0, thick / 2) * Box(width, depth, thick)
+   part += Pos(0, (depth - thick) / 2, height / 2) * Box(width, thick, height)
+   for x in (-20, 20):
+       part -= Pos(x, -8, thick / 2) * Cylinder(hole / 2, 4 * thick)
+   part = fillet(part.edges().filter_by(Axis.Z), 2)  # last, because a fillet can fail
+   export_part(part, "bracket")
+   ```
+   Run it with `cad.run` from doctor.py. The first run downloads build123d, which can take a few
+   minutes. `export_part` writes a STEP, an STL and a GLB, and refuses a solid that is not valid.
+3. If Blender is available, render the GLB with `render_check.py` and look at `contact.png`: count
+   the holes, and check that each feature is on the correct side.
+4. Judge it, with every dimension that you know. Use metres:
+   `python3 SKILL_DIR/scripts/judge.py bracket.glb --for print --known width=0.06 --known height=0.05 --look match`
+5. Give the user the STEP (for a CAD program or a machine shop), the STL (for a 3D printer), and
+   `part.py`. Host the GLB if they want a viewer or AR.
+
+The judge measures the outside size and checks that the mesh is closed. It does not check strength,
+wall thickness, overhangs or whether the part fits. Tell the user to check the fit before they make
+more than one.
 
 ## Build methods
 
@@ -181,6 +231,7 @@ With the 2dto3D MCP server it is the `generate_model` tool. Always ask before yo
 
 ## Report to the user
 
-- The GLB path, the size in cm on each axis, and the hosted links if you hosted it.
+- The GLB path, the size in cm on each axis (`size_cm` from the judge), and the hosted links if you
+  hosted it.
 - What is a guess (hidden sides) and what is still wrong.
 - The number of rounds and the time it took.

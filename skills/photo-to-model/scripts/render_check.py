@@ -1,4 +1,4 @@
-"""Fixed render harness for the 2dto3D photo-to-model skill (v0.3). MIT licence.
+"""Fixed render harness for the 2dto3D photo-to-model skill (v0.4). MIT licence.
 
 The agent never edits this file. It owns the camera, the lights, the exposure and the view
 transform, so every model is framed and lit the same way and the agent critiques geometry and

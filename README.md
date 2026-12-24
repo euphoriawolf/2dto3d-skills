@@ -6,13 +6,14 @@ Free agent skills from [2dto3D](https://2dto3d.app). Your AI agent makes a reali
 
 | Skill | What it does |
 |---|---|
-| `photo-to-model` | Builds the model in headless Blender from product photos, checks it with a fixed render harness, and exports a GLB in metres. |
+| `photo-to-model` | Builds a product from photos in headless Blender, or draws an exact part from dimensions with CAD code. Checks each round and exports a GLB in metres (a part also as STEP and STL). |
 | `2dto3d` | Uses the 2dto3D MCP server: host a GLB, share it, show it in AR, or make a 2dto3D Pro model. |
 
 ## Requirements
 
-- Blender 5.1 or later.
-- Python 3 with Pillow and numpy.
+- For a product from photos: Blender 5.1 or later, and Python 3 with Pillow and numpy.
+- For a part with exact dimensions: Python 3 with build123d. Blender is optional.
+- [uv](https://docs.astral.sh/uv/) can supply the Python packages.
 - An AI agent that can run shell commands: Claude Code, Codex or Cursor.
 - For hosting: the 2dto3D MCP server, `https://mcp.2dto3d.app/mcp`. Setup: https://2dto3d.app/mcp
 
