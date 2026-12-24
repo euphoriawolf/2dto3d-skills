@@ -22,6 +22,7 @@ not available, read `https://2dto3d.app/llms.txt` and do the setup steps in it.
 | `create_upload` | Free | Makes an upload slot for a local photo. |
 | `generate_model` | 10 credits (about $2) | Starts a model from 1 to 4 photos of one object. |
 | `get_model` | Free | Shows the progress, the links and the file URLs. |
+| `show_model` | Free | Shows a model to the user in a 3D viewer inside the chat. |
 | `list_models` | Free | Lists the models in the account. |
 | `export_model` | Free | Every format is free. A new format takes about one minute. |
 | `host_model` | Free (10 models) | Hosts a GLB that you made (for example in Blender): viewer, share link, AR and embed. |
@@ -42,7 +43,9 @@ not available, read `https://2dto3d.app/llms.txt` and do the setup steps in it.
    HTTP PUT. Then call `host_model` with `upload_id`. A file must be 50 MB or less. Hosting is
    free for 10 models per account. Call `get_model` every 30 seconds until `ready` is true, then
    give the user the links.
-8. To build the model yourself for free in the user's Blender, use the `photo-to-model` skill:
+8. To show a model inside the chat, call `show_model` one time. `generate_model` and
+   `host_model` already show the model, so do not call `show_model` after them.
+9. To build the model yourself for free in the user's Blender, use the `photo-to-model` skill:
    https://2dto3d.app/skills/photo-to-model/SKILL.md
 
 ## Photos

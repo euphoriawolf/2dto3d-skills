@@ -1,7 +1,12 @@
-"""Silhouette overlap between product photos and the rendered model (Phase 0 spike).
+"""Silhouette overlap between product photos and the rendered model (skill v0.3).
 
 Usage:
   python3 compare.py RENDER_DIR PHOTO.png [PHOTO.png ...]
+  python3 compare.py RENDER_DIR --pairs PHOTO.png [PHOTO.png ...]
+
+--pairs needs the match_<photo>.png files from render_check.py --match. It writes
+RENDER_DIR/pairs.png: each photo (left) next to the model from the same angle (right), and prints
+the mean colour of both. Give this sheet to the critic.
 
 For each photo: make a mask of the product (the background is the colour of the photo's
 corners), then find the render silhouette (sil_*.png from render_check.py) that matches it best.
@@ -20,7 +25,7 @@ import json
 import os
 import sys
 
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 SIDE = 128
 
@@ -75,7 +80,50 @@ def iou(a, b):
     return inter / union if union else 0.0
 
 
+def mean_colour(im, mask):
+    """Average sRGB colour of the product, as hex."""
+    return "#" + "".join(f"{round(v):02x}" for v in ImageStat.Stat(im.convert("RGB"), mask).mean)
+
+
+def on_white(im, size=768):
+    """Crop to the product, scale it to fit, and centre it on a white square."""
+    im = im.convert("RGBA")
+    sheet = Image.new("RGBA", (size, size), "white")
+    im.thumbnail((size - 24, size - 24))
+    if max(im.size) < size - 24:
+        k = (size - 24) / max(im.size)
+        im = im.resize((round(im.width * k), round(im.height * k)))
+    sheet.alpha_composite(im, ((size - im.width) // 2, (size - im.height) // 2))
+    return sheet.convert("RGB")
+
+
+def pairs(render_dir, photos):
+    rows = []
+    for photo in photos:
+        stem = os.path.splitext(os.path.basename(photo))[0]
+        match = os.path.join(render_dir, f"match_{stem}.png")
+        if not os.path.exists(match):
+            raise SystemExit(f"{match} does not exist: run render_check.py --match first")
+        im, mask = Image.open(photo).convert("RGB"), photo_mask(photo)
+        box = mask.getbbox() or (0, 0, *mask.size)
+        k = im.width / mask.width
+        model = Image.open(match).convert("RGBA")
+        print(f"{stem}: mean colour photo {mean_colour(im, mask.resize(im.size))}, "
+              f"model {mean_colour(model, model.getchannel('A'))}")
+        im = im.crop(tuple(round(v * k) for v in box))
+        rows.append((on_white(im), on_white(model.crop(model.getchannel("A").getbbox()))))
+    sheet = Image.new("RGB", (1536, 768 * len(rows)), "white")
+    for i, (left, right) in enumerate(rows):
+        sheet.paste(left, (0, 768 * i))
+        sheet.paste(right, (768, 768 * i))
+    out = os.path.join(render_dir, "pairs.png")
+    sheet.save(out)
+    print(out)
+
+
 def main():
+    if sys.argv[2:3] == ["--pairs"]:
+        return pairs(sys.argv[1], sys.argv[3:])
     render_dir, photos = sys.argv[1], sys.argv[2:]
     sils = {}
     for p in sorted(glob.glob(os.path.join(render_dir, "sil_*.png"))):

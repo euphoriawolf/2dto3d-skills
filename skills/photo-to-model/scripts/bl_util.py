@@ -2,15 +2,20 @@
 
 Import it at the top of build.py:
 
-    import sys; sys.path.insert(0, "/path/to/photo-to-model/scripts")
+    import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "/path/to/photo-to-model/scripts")
     from bl_util import *
 
 Everything here works in headless Blender (`--background`), where operators that need a 3D
 viewport (for example UV "Project from View") fail with "poll() failed, context is incorrect".
 """
+import json
+import math
+
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 
 def reset_scene():
@@ -38,7 +43,256 @@ def clear_uvs(obj):
         me.uv_layers.remove(me.uv_layers[0])
 
 
-def planar_uv(obj, axis_u, axis_v, u_range, v_range, faces=None, flip_u=False):
+def _uv_layer(bm):
+    return bm.loops.layers.uv.active or bm.loops.layers.uv.new("UVMap")
+
+
+def _slot(obj, material):
+    names = [s.material.name if s.material else None for s in obj.material_slots]
+    if material.name not in names:
+        obj.data.materials.append(material)
+        names.append(material.name)
+    return names.index(material.name)
+
+
+def _photo_projection(objs, azimuth, elevation, prep_json, distance):
+    """The camera of a photo taken at an angle. Returns the eye, the centre and radius of objs,
+    the ray tree, the first tree face of each object, and world points -> UV in the photo crop."""
+    bpy.context.view_layer.update()
+    lo, hi = bounds(objs)
+    centre, radius = (lo + hi) / 2, (hi - lo).length / 2
+    az, el = math.radians(azimuth), math.radians(min(elevation, 89.9))
+    back = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+    eye = centre + back * radius * distance
+    right = Vector((math.cos(az), math.sin(az), 0))
+    up = back.cross(right)
+    with open(prep_json) as f:
+        prep = json.load(f)
+    left, top, crop_right, crop_bottom = prep["crop_box_px"]
+    px0, py0, px1, py1 = prep["product_box_px"]
+    w, h = crop_right - left, crop_bottom - top
+
+    def flat(p):
+        d = np.asarray(p, float) - np.array(eye)
+        depth = -(d @ np.array(back))
+        return np.stack([d @ np.array(right) / depth, d @ np.array(up) / depth], -1)
+
+    verts, polys, first = [], [], []
+    for o in objs:
+        start = len(verts)
+        first.append(len(polys))
+        verts += [o.matrix_world @ v.co for v in o.data.vertices]
+        polys += [[start + i for i in p.vertices] for p in o.data.polygons]
+    outline = flat(verts)
+    low, span = outline.min(0), np.ptp(outline, axis=0)
+
+    def to_uv(p):
+        t = (flat(p) - low) / span
+        return np.stack([(px0 - left + t[..., 0] * (px1 - px0)) / w, 1 - (py1 - top - t[..., 1] * (py1 - py0)) / h], -1)
+
+    return eye, centre, radius, BVHTree.FromPolygons(verts, polys), first, to_uv
+
+
+def photo_uv(objs, material, azimuth, elevation, prep_json, mirror=False, distance=6.0, min_dot=0.15):
+    """Project a photo that was taken at an angle (a three-quarter photo) onto the model.
+
+    objs: ALL the objects that the photo shows, in their final position and scale. Bake the
+        modifiers first. The projected outline of these objects is fitted to the crop box.
+    material: a photo_material() of OUT_PREFIX_color.png from prep_texture.py. Only faces that the
+        camera sees get it. Give every object a flat_material() first: hidden faces keep it.
+    azimuth, elevation: degrees, the same values as for render_check.py --match.
+    prep_json: OUT_PREFIX.json from the same prep_texture.py call. It holds the crop.
+    mirror: True for a product whose left and right sides are the same. The faces that the photo
+        hides, but whose twin on the other side it shows, get the mirrored photo.
+    distance: camera distance in product radii. 6 suits most product photos. Use 3 to 4 when the
+        near side looks much larger than the far side.
+    The outline of the model must match the photo first, or the photo lands on the wrong parts.
+    The edge of the photo is hard. photo_blend() hides it.
+    Returns the number of faces that got the photo.
+    """
+    eye, centre, radius, tree, _, to_uv = _photo_projection(objs, azimuth, elevation, prep_json, distance)
+
+    def twin(p):
+        return Vector((2 * centre.x - p.x, p.y, p.z))
+
+    done = 0
+    for o in objs:
+        slot = _slot(o, material)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        uv = _uv_layer(bm)
+        mw = o.matrix_world
+        turn = mw.to_3x3().inverted().transposed()
+        for f in bm.faces:
+            mid = mw @ f.calc_center_median()
+            normal = (turn @ f.normal).normalized()
+            for flip in (False, True) if mirror else (False,):
+                viewer = twin(eye) if flip else eye
+                to_eye = (viewer - mid).normalized()
+                # The ray test skips a face that another part hides in the photo.
+                if normal.dot(to_eye) >= min_dot and tree.ray_cast(mid + to_eye * radius * 0.004, to_eye)[0] is None:
+                    break
+            else:
+                continue
+            for loop in f.loops:
+                p = mw @ loop.vert.co
+                loop[uv].uv = to_uv(twin(p) if flip else p)
+            f.material_index = slot
+            done += 1
+        bm.to_mesh(o.data)
+        bm.free()
+    return done
+
+
+def photo_blend(objs, material, azimuth, elevation, prep_json, mirror=False, distance=6.0, size=4096):
+    """photo_uv() without hard edges: the photo fades into its mirrored copy, and then into the
+    plain colour, and the result is baked into one new texture. Use it on soft products (leather,
+    fabric, shoes). Use photo_uv() when the photo must stay pixel for pixel (small print, labels).
+
+    The arguments are the same as for photo_uv(). Give every object a flat_material() first: its
+    colour goes on the sides that the photo does not show. Call it after fit_to_size().
+    material: a photo_material(). Its images are replaced by the baked ones.
+    size: width of the baked texture in pixels.
+    """
+    eye, centre, radius, tree, first, to_uv = _photo_projection(objs, azimuth, elevation, prep_json, distance)
+    flip = np.array([-1.0, 1, 1])
+    shift = np.array([2 * centre.x, 0, 0])
+    for k, o in enumerate(objs):
+        me, mw = o.data, o.matrix_world
+        last = first[k] + len(me.polygons)
+        points = np.array([mw @ v.co for v in me.vertices])
+        turn = mw.to_3x3().inverted().transposed()
+        normals = [(turn @ v.normal).normalized() for v in me.vertices]
+        edges = np.array([e.vertices[:] for e in me.edges])
+        length = np.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1).mean()
+        rounds = int(np.clip((0.03 * radius / length) ** 2, 2, 80))
+        count = np.maximum(np.bincount(edges.ravel(), minlength=len(points)), 1)
+        weights = []
+        for viewer in (eye, Vector((2 * centre.x - eye.x, eye.y, eye.z))):
+            w = np.zeros(len(points))
+            for i, n in enumerate(normals):
+                p = Vector(points[i])
+                to_eye = (viewer - p).normalized()
+                t = min(max((n.dot(to_eye) - 0.12) / 0.33, 0), 1)
+                if t:
+                    _, _, face, far = tree.ray_cast(p + (n + to_eye) * radius * 0.003, to_eye)
+                    # A shallow fold of the same part does not count as hidden.
+                    if face is None or (far < 0.12 * radius and first[k] <= face < last):
+                        w[i] = t * t * (3 - 2 * t)
+            for _ in range(rounds):
+                total = np.bincount(edges[:, 0], w[edges[:, 1]], len(w)) + np.bincount(edges[:, 1], w[edges[:, 0]], len(w))
+                w = (w + total / count) / 2
+            weights.append(w)
+        plain = [tuple(_bsdf(s.material).inputs["Base Color"].default_value) for s in o.material_slots]
+        clear_uvs(o)
+        loops = np.empty(len(me.loops), int)
+        me.loops.foreach_get("vertex_index", loops)
+        for name, p in (("photo", points), ("mirror", points * flip + shift)):
+            me.uv_layers.new(name=name).data.foreach_set("uv", to_uv(p)[loops].ravel())
+        me.uv_layers.new(name="UVMap")
+        me.uv_layers.active = me.uv_layers["UVMap"]
+        for name, w in zip(("w_photo", "w_mirror"), weights):
+            me.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", w if name == "w_photo" or mirror else w * 0)
+        colour = np.repeat([plain[p.material_index] for p in me.polygons], [p.loop_total for p in me.polygons], axis=0)
+        me.attributes.new("plain", "FLOAT_COLOR", "CORNER").data.foreach_set("color", colour.ravel())
+        me.materials.clear()
+        me.materials.append(material)
+        me.polygons.foreach_set("material_index", [0] * len(me.polygons))
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.002)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    nt = material.node_tree
+    nodes, link = nt.nodes, nt.links.new
+    bsdf = _bsdf(material)
+    out = next(n for n in nodes if n.type == "OUTPUT_MATERIAL")
+
+    def source(socket):
+        return socket.links[0].from_node if socket.is_linked else None
+
+    def attribute(name, output):
+        n = nodes.new("ShaderNodeAttribute")
+        n.attribute_name = name
+        return n.outputs[output]
+
+    def layer(image, name):
+        uv, tex = nodes.new("ShaderNodeUVMap"), nodes.new("ShaderNodeTexImage")
+        uv.uv_map, tex.image, tex.extension = name, image, "EXTEND"
+        link(uv.outputs[0], tex.inputs[0])
+        return tex.outputs[0]
+
+    def mix(factor, a, b):
+        n = nodes.new("ShaderNodeMix")
+        n.data_type = "RGBA"
+        link(factor, n.inputs[0])
+        for socket, value in ((n.inputs[6], a), (n.inputs[7], b)):
+            if isinstance(value, tuple):
+                socket.default_value = value
+            else:
+                link(value, socket)
+        return n.outputs[2]
+
+    def blend(rest, get):
+        return mix(attribute("w_photo", "Fac"), mix(attribute("w_mirror", "Fac"), rest, get("mirror")), get("photo"))
+
+    scene = bpy.context.scene
+    engine = scene.render.engine
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 4
+    glow = nodes.new("ShaderNodeEmission")
+
+    def bake(kind, name, data):
+        image = bpy.data.images.new(f"{material.name}_{name}", size, size)
+        if data:
+            image.colorspace_settings.name = "Non-Color"
+        target = nodes.new("ShaderNodeTexImage")
+        target.image = image
+        nodes.active = target
+        bpy.ops.object.bake(type=kind, margin=12, use_clear=True)
+        image.pack()
+        return target
+
+    colour_node = source(bsdf.inputs["Base Color"])
+    split = source(bsdf.inputs["Roughness"])
+    normal_node = source(bsdf.inputs["Normal"])
+    link(glow.outputs[0], out.inputs["Surface"])
+    link(blend(attribute("plain", "Color"), lambda n: layer(colour_node.image, n)), glow.inputs[0])
+    baked = bake("EMIT", "color", False)
+    if split:
+        packed = source(split.inputs[0])
+        link(blend((0, bsdf.inputs["Roughness"].default_value, 0, 1), lambda n: layer(packed.image, n)), glow.inputs[0])
+        baked_orm = bake("EMIT", "orm", True)
+        link(baked_orm.outputs[0], split.inputs[0])
+    link(bsdf.outputs[0], out.inputs["Surface"])
+    if normal_node:
+        picture = source(normal_node.inputs["Color"]).image
+
+        def bump(name):
+            n = nodes.new("ShaderNodeNormalMap")
+            n.uv_map = name
+            link(layer(picture, name), n.inputs["Color"])
+            return n.outputs[0]
+
+        link(blend(nodes.new("ShaderNodeNewGeometry").outputs["Normal"], bump), bsdf.inputs["Normal"])
+        baked_normal = bake("NORMAL", "normal", True)
+        link(baked_normal.outputs[0], normal_node.inputs["Color"])
+        link(normal_node.outputs[0], bsdf.inputs["Normal"])
+    link(baked.outputs[0], bsdf.inputs["Base Color"])
+    scene.render.engine = engine
+    for o in objs:
+        for name in ("photo", "mirror"):
+            o.data.uv_layers.remove(o.data.uv_layers[name])
+        for name in ("w_photo", "w_mirror", "plain"):
+            o.data.attributes.remove(o.data.attributes[name])
+
+
+def planar_uv(obj, axis_u, axis_v, u_range, v_range, faces=None, flip_u=False, material=None):
     """Project UVs along a world axis, like a photo taken straight at the product.
 
     axis_u, axis_v: "x", "y" or "z": world axes that map to the photo's horizontal and vertical.
@@ -46,14 +300,18 @@ def planar_uv(obj, axis_u, axis_v, u_range, v_range, faces=None, flip_u=False):
         from measure.py / prep_texture.py: the crop box in pixels times metres_per_px.
     faces: optional predicate face -> bool; only those faces are projected (for example faces
         whose normal points at the camera). Other faces keep UV (0, 0).
-    Replaces all UV layers with one layer named "UVMap".
+    material: optional. Give it to put this photo on these faces only, and to keep the UVs of the
+        other faces: front photo with faces=facing((0, -1, 0)), then back photo with
+        faces=facing((0, 1, 0)). Without it, the call replaces all UV layers.
     """
     idx = {"x": 0, "y": 1, "z": 2}
-    clear_uvs(obj)
+    slot = _slot(obj, material) if material else None
+    if material is None:
+        clear_uvs(obj)
     me = obj.data
     bm = bmesh.new()
     bm.from_mesh(me)
-    uv = bm.loops.layers.uv.new("UVMap")
+    uv = _uv_layer(bm)
     mw = obj.matrix_world
     for f in bm.faces:
         if faces and not faces(f):
@@ -63,6 +321,8 @@ def planar_uv(obj, axis_u, axis_v, u_range, v_range, faces=None, flip_u=False):
             u = (co[idx[axis_u]] - u_range[0]) / (u_range[1] - u_range[0])
             v = (co[idx[axis_v]] - v_range[0]) / (v_range[1] - v_range[0])
             loop[uv].uv = (1 - u if flip_u else u, v)  # Blender 5.3: assign .uv, not the loop item
+        if slot is not None:
+            f.material_index = slot
     bm.to_mesh(me)
     bm.free()
 
@@ -141,13 +401,17 @@ def bounds(objs=None):
     return lo, hi
 
 
-def fit_to_size(axis, metres, objs=None):
+def fit_to_size(axis, metres, measure=None):
     """Scale every mesh uniformly so the model measures `metres` along `axis` ("x", "y", "z"),
-    then put its lowest point at z = 0 and centre it on x and y. Call it last, before export."""
-    objs = objs or [o for o in bpy.context.scene.objects if o.type == "MESH"]
-    lo, hi = bounds(objs)
+    then put its lowest point at z = 0 and centre it on x and y. Call it last, before export.
+
+    measure: optional list of the objects that the known size covers, for example only the bag body
+        when a clip sticks out. Every mesh is scaled in all cases."""
+    objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     i = {"x": 0, "y": 1, "z": 2}[axis]
+    lo, hi = bounds(measure or objs)
     k = metres / (hi[i] - lo[i])
+    lo, hi = bounds(objs)
     centre = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
     for o in objs:
         o.location = (o.location - centre) * k

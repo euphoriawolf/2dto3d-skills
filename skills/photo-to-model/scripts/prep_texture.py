@@ -14,7 +14,7 @@ Writes:
                         hardware printed in the photo.
   OUT_PREFIX_normal.png (with --normal) a tangent-space normal map from fine photo detail
                         (quilting, grain, knit). Subtle; check it in the renders.
-  OUT_PREFIX.json       the crop box in photo pixels, for UV projection (bl_util.planar_uv)
+  OUT_PREFIX.json       the crop box in photo pixels, for UV projection (bl_util.planar_uv, bl_util.photo_uv)
 """
 import argparse
 import json
@@ -24,6 +24,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageFilter
 
+sys.dont_write_bytecode = True  # keep __pycache__ out of the skill folder
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from measure import product_mask  # noqa: E402
 

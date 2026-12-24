@@ -4,7 +4,7 @@ description: Build a realistic 3D model (GLB) of a real product from product pho
 license: MIT
 ---
 
-# Photo to model (2dto3D skill, v0.2)
+# Photo to model (2dto3D skill, v0.3)
 
 You build the model with Blender Python, headless. A fixed harness renders the exported GLB and
 measures it. You fix what the renders show, then you host the model on 2dto3D.
@@ -66,25 +66,42 @@ a typical ratio and tell the user that it is a guess:
    The mask fills enclosed gaps (the space under a bag handle). Add `--holes` to keep them,
    when you need the handle opening.
    The `rows` and `cols` give the outline in metres. Build the shape from them, not by eye.
-3. **Prepare the textures** for every photo that you project:
+   In a photo taken at an angle, the outline is width and depth together, so `--known width` is
+   wrong. Use the outline for ratios only, and get the depth from "Sizes that no photo shows".
+3. **Find the camera angle of each photo** as azimuth and elevation in degrees. Front is 0, right
+   side is 90, back is 180, left side is 270. In a three-quarter photo where the front points to
+   the left of the picture, the azimuth is about 35. Where the front points to the right, it is
+   about 325. The elevation is usually 5 to 20.
+4. **Prepare the textures** for every photo that you project:
    `python3 SKILL_DIR/scripts/prep_texture.py PHOTO OUT_PREFIX --bg white [--metal gold] [--normal]`
-4. **Write `build.py`.** Start it with:
+   Use `--bg saturation` here too if a floor shadow joins the product.
+5. **Write `build.py`.** Start it with:
    ```python
-   import sys; sys.path.insert(0, "SKILL_DIR/scripts")
+   import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "SKILL_DIR/scripts")
    from bl_util import *
    reset_scene()
    ```
    Build the parts (see "Build methods"). Apply modifiers with `bake_modifiers()` before UV work.
-   Project the photos with `planar_uv()`. Make materials with `photo_material()` or
-   `flat_material()`. End with `fit_to_size(axis, metres)` and `export_glb("model.glb")`.
+   Project a straight photo with `planar_uv()`, and a photo taken at an angle with `photo_uv()`
+   or `photo_blend()`.
+   Make materials with `photo_material()` or `flat_material()`. Use smooth shading on soft parts.
+   End with `fit_to_size(axis, metres)` and `export_glb("model.glb")`. If a clip sticks out past
+   the size that you know, add `measure=[body]`.
    Run: `blender -t 4 --background --factory-startup --python build.py`
-5. **Check:**
+6. **Check:**
    `blender -t 4 --background --factory-startup --python SKILL_DIR/scripts/render_check.py -- model.glb check/`
    `python3 SKILL_DIR/scripts/compare.py check/ PHOTO ...`
-6. **Look at `check/contact.png`** next to the photos. Read `check/report.json` (size, lowest
-   point, material values, problems) and `check/compare.json`.
-7. **Fix the largest visible difference first:** shape, then proportions, then materials, then
-   detail. Go back to step 4.
+   Then render the model from the angle of each photo, and put the two side by side:
+   `blender -t 4 --background --factory-startup --python SKILL_DIR/scripts/render_check.py -- model.glb check/ --match PHOTO=325,10 ...`
+   `python3 SKILL_DIR/scripts/compare.py check/ --pairs PHOTO ...`
+7. **Look at `check/pairs.png`** (photo on the left, model on the right), then at
+   `check/contact.png` for the other sides. If the edges in the pair do not line up, correct the
+   angle before you correct the shape. To see one part larger, add `--only PART_NAME`.
+   Read `check/report.json` (size, lowest point, material values, problems) and
+   `check/compare.json`.
+8. **Fix the largest visible difference first:** shape, then proportions, then materials, then
+   detail. Save each round as `model_r1.glb`, `model_r2.glb`, and keep the best one. Go back to
+   step 5.
 
 **Stop** when two rounds give no visible change, when the model matches the photos, or after
 6 rounds (about 30 minutes). Do not keep going to move a score.
@@ -100,6 +117,8 @@ a typical ratio and tell the user that it is a guess:
 - **Size:** compare the axis that the user gave, not `largest_dimension_cm`. A bag measured by
   its width is taller with its handles.
 - **`problems` in report.json must be empty** before you stop.
+- **Colour:** `--pairs` prints the mean colour of the photo and of the model. A photo carries its
+  own light, so a projected photo often looks grey or dark. Adjust the texture if they differ.
 - **Metals look darker in the harness than in a light-tent photo.** Do not over-brighten gold:
   linear base colour about (1.0, 0.77, 0.34), metallic 1, roughness 0.15 to 0.3.
 
@@ -111,7 +130,9 @@ a typical ratio and tell the user that it is a guess:
 | Soft but simple (shoe, bag body, cushion) | Loft a cage from the measured outlines: side outline (`cols`) and top outline (`rows` of a top photo). Then Subdivision Surface. |
 | Boxy with soft edges (electronics, boxes, furniture frames) | Cubes with Bevel, then Subdivision Surface. |
 | Padded with deep folds (Togo-style chairs, plush) | A side profile extruded across the width with in/out points for the folds, Subdivision Surface level 3, and edge crease for pinched corners. Expect a weaker result: say so, and suggest 2dto3D Pro. |
-| Thin parts (straps, laces, handles) | A curve with bevel depth, converted to mesh. Then `clear_uvs()` before you project, because curve-to-mesh adds its own UV layer. |
+| Flat straps and belts | A rectangular profile swept along the path, with the width axis fixed. A curve with a round bevel twists and looks like a rope. |
+| Raised logo or plate | Its own part: trace the outline from the photo, extrude it by the real thickness (often 1 to 3 mm), and give it a metal material. Remove the printed logo from the texture below it. |
+| Round thin parts (laces, cords, tube handles) | A curve with bevel depth, converted to mesh. Then `clear_uvs()` before you project, because curve-to-mesh adds its own UV layer. |
 | Small products (rings, earrings) | Build in millimetres, then scale by 0.001 at the end. Blender's merge distances (Screw `merge_threshold` 0.01) are larger than a ring band in metres. |
 | Gems | A faceted cut (cone + cylinder, flat shading), base colour from the photo, transmission 0.5 or more, IOR 1.76 (ruby, sapphire), 2.42 (diamond). |
 
@@ -121,6 +142,13 @@ a typical ratio and tell the user that it is a guess:
   Wave, ColorRamp) are lost. Do not use them, or bake them to an image first.
 - **Printed detail comes from the photo:** logos, stripes, labels, patterns. Project the photo
   with `planar_uv()` onto the faces that the photo shows (`faces=facing(direction)`).
+  For a front and a back photo on one object, give each call its own `material=`.
+- **A three-quarter photo** goes on with `photo_uv()`, after the shape matches the outline. Give
+  it all the objects at once. Use `mirror=True` if the left and right sides are the same.
+- **To hide the edge of the photo** on leather, fabric and other soft products, use
+  `photo_blend()` with the same arguments. It fades the photo into the mirrored copy and the plain
+  colour, and bakes one texture (about 30 seconds). Call it last, after `fit_to_size()`. Keep
+  `photo_uv()` for small print and labels.
 - **Sides that no photo shows** get a plain colour sampled from the photo (convert it with
   `srgb_to_linear()`), not a stretched projection.
 - **Metal printed in the photo** (a logo, hardware): `prep_texture.py --metal gold` packs
