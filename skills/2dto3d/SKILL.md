@@ -149,6 +149,7 @@ Call `export_model` with the `id` and one format: `glb`, `gltf`, `fbx`, `obj`, `
 | `unauthorized` | Tell the user to connect 2dto3D again in the agent settings. |
 | `invalid_input` | Read the message. Correct the input. Then try again. |
 | `model_busy` | Call `get_model` every 30 seconds until `ready` is true. Then try again. |
+| `tool_limit` | Stop. Tell the user the date in `resetsAt`. |
 | `resize_limit` | Stop. The model had 10 size changes, which is the limit. |
 | `not_found` | Make sure that the `id` is correct. Use `list_models` to find it. |
 | `rate_limited` | Wait one minute. Then try again. |
