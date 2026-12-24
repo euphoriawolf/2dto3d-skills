@@ -18,7 +18,7 @@ not available, read `https://2dto3d.app/llms.txt` and do the setup steps in it.
 
 | Tool | Cost | What it does |
 |---|---|---|
-| `get_account` | Free | Shows the balance, the prices and the link to buy credits. |
+| `get_account` | Free | The quote: the price of a model, the balance and the link to buy credits. |
 | `create_upload` | Free | Makes an upload slot for a local photo. |
 | `check_photo` | Free | Measures a photo and shows it to you, before you spend credits. |
 | `generate_model` | 10 credits (about $2) | Starts a model from 1 to 4 photos of one object. |
@@ -32,7 +32,8 @@ not available, read `https://2dto3d.app/llms.txt` and do the setup steps in it.
 ## Rules
 
 1. Before you call `generate_model`, make sure that the user wants to spend 10 credits (about
-   $2). A request such as "make a 3D model of this" is enough.
+   $2). A request such as "make a 3D model of this" is enough. Set `max_credits` to the price
+   that the user agreed to. If the price is higher, nothing is charged.
 2. Call `generate_model` one time for each object. Each call charges the account.
 3. A model takes about 5 minutes. Do not tell the user that it is faster.
 4. Use the `ready` field. The stage `"finishing"` means that the model exists, but its AR and
@@ -82,7 +83,8 @@ one hour.
 2. Send the photo to 2dto3D.
 3. Call `check_photo` and look at the photo. If something is wrong, tell the user before you
    continue.
-4. Call `generate_model`. Keep the `id`.
+4. Call `generate_model` with `max_credits: 10`. Keep the `id`. The result shows
+   `charged_credits` and `balance_credits`.
 5. Call `get_model` with the `id` every 30 seconds. Tell the user the progress. The
    `packshot_images` appear before the model is complete.
 6. When `ready` is true, give the user `links.view_url` and `links.ar_url`.
@@ -145,6 +147,7 @@ Call `export_model` with the `id` and one format: `glb`, `gltf`, `fbx`, `obj`, `
 | `error` | What to do |
 |---|---|
 | `payment_required` | Give the user `billing_url`. Wait until the user buys credits. |
+| `max_credits_exceeded` | Nothing was charged. Tell the user the price in `required`. Ask before you try again. |
 | `spend_cap_reached` | Stop. Tell the user. The limit resets at 00:00 UTC. |
 | `unauthorized` | Tell the user to connect 2dto3D again in the agent settings. |
 | `invalid_input` | Read the message. Correct the input. Then try again. |
