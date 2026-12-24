@@ -136,4 +136,5 @@ clearer photo.
 - The size comes from what the object looks like. A photo on a plain background has no size
   reference, so a toy or a replica can get the size of the real object. Tell the user to
   examine the size of such objects.
-- 2dto3D cannot host a GLB file that you made in another tool, for example Blender.
+- `host_model` does not change the size of a model. Make sure that the GLB is in metres before you
+  host it.
