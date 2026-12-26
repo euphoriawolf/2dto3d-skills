@@ -77,9 +77,14 @@ def main():
         orm[..., 1] = ((0.5 * (1 - m) + 0.25 * m) * 255).astype("uint8")
         orm[..., 2] = (m * 255).astype("uint8")
         Image.fromarray(orm).save(a.out_prefix + "_orm.png")
-        # A metal's base colour is its reflectance: lift it, or it reads dark brown.
-        lifted = np.clip(arr * (1 + 0.5 * m[..., None]), 0, 255).astype("uint8")
-        Image.fromarray(lifted).save(a.out_prefix + "_color.png")
+        # The photo shows the studio in the metal. Give the metal one true colour (sRGB), and keep a
+        # little of the fine detail, so that small print stays easy to read.
+        true = np.array([255, 226, 158] if a.metal == "gold" else [252, 250, 245], float)
+        lum = color.convert("L")
+        fine = np.asarray(lum).astype(float) - np.asarray(lum.filter(ImageFilter.GaussianBlur(3))).astype(float)
+        one = np.clip(true * (1 + np.clip(fine, -60, 0)[..., None] / 255), 0, 255)
+        out = arr * (1 - m[..., None]) + one * m[..., None]
+        Image.fromarray(out.astype("uint8")).save(a.out_prefix + "_color.png")
     if a.normal:
         lum = color.convert("L")
         hp = np.asarray(lum).astype(float) - np.asarray(lum.filter(ImageFilter.GaussianBlur(14))).astype(float)

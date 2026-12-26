@@ -24,7 +24,7 @@ def reset_scene():
 
 def bake_modifiers(obj, name=None):
     """Return a new plain mesh object with every modifier applied. Use it before UV projection,
-    so the UVs sit on the final smoothed surface, not on the cage."""
+    so the UVs sit on the final smoothed surface, not on the cage. It removes obj: use what it returns."""
     dg = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
     new = bpy.data.objects.new(name or obj.name, me)
@@ -352,20 +352,66 @@ def flat_material(name, rgb, roughness=0.5, metallic=0.0, transmission=0.0, ior=
     return mat
 
 
-def photo_material(name, color_png, orm_png=None, normal_png=None, roughness=0.5):
+# Bare metal, as LINEAR base colours measured from the real metals (physicallybased.info).
+METALS = {"gold": (1.0, 0.77, 0.34), "rose_gold": (0.96, 0.68, 0.55), "white_gold": (0.78, 0.74, 0.66), "silver": (0.97, 0.96, 0.91),
+          "chrome": (0.55, 0.56, 0.55), "steel": (0.67, 0.64, 0.60), "aluminium": (0.91, 0.92, 0.92), "copper": (0.96, 0.64, 0.54),
+          "brass": (0.91, 0.78, 0.42), "bronze": (0.71, 0.49, 0.28), "nickel": (0.66, 0.61, 0.53), "titanium": (0.54, 0.50, 0.45),
+          "platinum": (0.68, 0.64, 0.58), "dark_chrome": (0.23, 0.235, 0.245), "aged_bronze": (0.18, 0.12, 0.065)}
+FINISH = {"mirror": 0.04, "polished": 0.12, "satin": 0.28, "brushed": 0.38, "cast": 0.55}
+
+
+def metal_material(name, metal, finish="polished", tint=(1, 1, 1), normal_png=None, orm_png=None):
+    """Bare metal. metal: a name in METALS. finish: a name in FINISH, or a roughness.
+    Never use a photo for the colour of metal: the photo shows the studio, and the reflection then stays
+    in one place when a person turns the product. tint: a small change, for old or lacquered metal.
+    normal_png and orm_png: the relief and the roughness, for example from tile_util.py brushed."""
+    rgb = tuple(min(1.0, a * b) for a, b in zip(METALS[metal], tint))
+    mat = flat_material(name, rgb, FINISH.get(finish, finish), metallic=1.0)
+    nt, b = mat.node_tree, _bsdf(mat)
+
+    def picture(path):
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(path)
+        tex.image.colorspace_settings.name = "Non-Color"
+        return tex.outputs["Color"]
+    if normal_png:
+        relief = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(picture(normal_png), relief.inputs["Color"])
+        nt.links.new(relief.outputs["Normal"], b.inputs["Normal"])
+    if orm_png:
+        split = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(picture(orm_png), split.inputs[0])
+        nt.links.new(split.outputs[1], b.inputs["Roughness"])
+        nt.links.new(split.outputs[2], b.inputs["Metallic"])
+    return mat
+
+
+def gloss_material(name, rgb, roughness=0.45, coat=1.0, coat_roughness=0.04):
+    """Lacquer, piano black, car paint, patent leather or shiny plastic: a colour below a clear, sharp coat.
+    rgb is LINEAR. The GLB keeps the coat (KHR_materials_clearcoat)."""
+    mat = flat_material(name, rgb, roughness)
+    b = _bsdf(mat)
+    b.inputs["Coat Weight"].default_value = coat
+    b.inputs["Coat Roughness"].default_value = coat_roughness
+    return mat
+
+
+def photo_material(name, color_png, orm_png=None, normal_png=None, roughness=0.5, repeat=False):
     """A material that the glTF exporter keeps: image base colour, optional packed ORM
-    (G = roughness, B = metallic) and optional normal map."""
+    (G = roughness, B = metallic) and optional normal map. repeat=True: the images are a small tile of
+    cloth or leather that repeats across the UVs."""
     mat = flat_material(name, (0.8, 0.8, 0.8), roughness)
     nt = mat.node_tree
     b = _bsdf(mat)
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = bpy.data.images.load(color_png)
-    tex.extension = "EXTEND"
+    tex.extension = "REPEAT" if repeat else "EXTEND"
     nt.links.new(tex.outputs["Color"], b.inputs["Base Color"])
     if orm_png:
         orm = nt.nodes.new("ShaderNodeTexImage")
         orm.image = bpy.data.images.load(orm_png)
         orm.image.colorspace_settings.name = "Non-Color"
+        orm.extension = tex.extension
         sep = nt.nodes.new("ShaderNodeSeparateColor")
         nt.links.new(orm.outputs["Color"], sep.inputs["Color"])
         nt.links.new(sep.outputs["Green"], b.inputs["Roughness"])
@@ -374,6 +420,7 @@ def photo_material(name, color_png, orm_png=None, normal_png=None, roughness=0.5
         nrm = nt.nodes.new("ShaderNodeTexImage")
         nrm.image = bpy.data.images.load(normal_png)
         nrm.image.colorspace_settings.name = "Non-Color"
+        nrm.extension = tex.extension
         nm = nt.nodes.new("ShaderNodeNormalMap")
         nt.links.new(nrm.outputs["Color"], nm.inputs["Color"])
         nt.links.new(nm.outputs["Normal"], b.inputs["Normal"])
@@ -422,3 +469,85 @@ def fit_to_size(axis, metres, measure=None):
 def export_glb(path):
     """Export the scene as GLB, metres, Y-up, modifiers applied."""
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True, export_yup=True)
+
+
+def crown(obj, degrees=5.0):
+    """Make the flat faces of a metal, lacquer or glass part reflect as if they had a very small curve.
+    Only the shading normals change: the shape and the outline stay the same. A truly flat plate reflects one
+    point of the room, so it looks like grey or black card. Use it after bake_modifiers(), on parts with
+    beveled edges. Each separate piece of the mesh, such as each letter, gets its own curve."""
+    from math import radians, tan
+    me = obj.data
+    group = list(range(len(me.vertices)))
+
+    def root(i):
+        while group[i] != i:
+            group[i] = group[group[i]]
+            i = group[i]
+        return i
+    for e in me.edges:
+        a, b = root(e.vertices[0]), root(e.vertices[1])
+        if a != b:
+            group[a] = b
+    piece = np.array([root(i) for i in range(len(group))])
+    at = np.array([v.co[:] for v in me.vertices])
+    middle, half = np.zeros_like(at), np.ones_like(at)
+    for g in np.unique(piece):
+        m = piece == g
+        low, high = at[m].min(0), at[m].max(0)
+        middle[m], half[m] = (low + high) / 2, np.maximum((high - low) / 2, 1e-9)
+    lean = (at - middle) / half * tan(radians(degrees))
+    out = []
+    for loop, n in zip(me.loops, me.corner_normals):
+        n, k = np.array(n.vector[:]), lean[loop.vertex_index]
+        n = n + k - n * float(n @ k)
+        out.append(tuple(n / np.linalg.norm(n)))
+    me.normals_split_custom_set(out)
+    return obj
+
+
+def glass_material(name, roughness=0.02, ior=1.5):
+    """Clear glass or clear plastic (ior 1.49 acrylic, 1.58 polycarbonate). Model it as one closed, solid
+    outer shape without an inner wall. After export_glb(), call add_glass(). Frosted glass: roughness 0.35."""
+    return flat_material(name, (1, 1, 1), roughness, transmission=1.0, ior=ior)
+
+
+def add_glass(path, names, thickness, tint=(1, 1, 1), depth=0.05):
+    """Give glass its thickness and its colour in a finished GLB. Blender leaves both out.
+    thickness: how far light goes through the glass, in metres (a tumbler wall 0.003, a solid bottle base 0.02).
+    tint: LINEAR colour that white light has after it goes through `depth` metres of the glass."""
+    def change(doc):
+        for m in doc["materials"]:
+            if m["name"] in names:
+                m.setdefault("extensions", {})["KHR_materials_volume"] = {
+                    "thicknessFactor": thickness, "attenuationColor": list(tint), "attenuationDistance": depth}
+        return "KHR_materials_volume"
+    _patch(path, change)
+
+
+def _patch(path, change):
+    """Change the JSON part of a GLB. change(doc) returns the name of the extension that it used."""
+    import json
+    import struct
+    data = open(path, "rb").read()
+    size = struct.unpack_from("<I", data, 12)[0]
+    doc, rest = json.loads(data[20:20 + size]), data[20 + size:]
+    name = change(doc)
+    used = doc.setdefault("extensionsUsed", [])
+    if name not in used:
+        used.append(name)
+    text = json.dumps(doc, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sIIII", b"glTF", 2, 20 + len(text) + len(rest), len(text), 0x4E4F534A) + text + rest)
+
+
+def add_ior(path, ior, names):
+    """Write the IOR of a stone into a finished GLB. Blender leaves it out when the transmission is 0,
+    and a viewer then uses 1.5, which gives weak glints. names: a list of material names."""
+    def change(doc):
+        for m in doc["materials"]:
+            if m["name"] in names:
+                m.setdefault("extensions", {})["KHR_materials_ior"] = {"ior": ior}
+        return "KHR_materials_ior"
+    _patch(path, change)

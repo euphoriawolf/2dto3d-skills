@@ -1,9 +1,10 @@
-"""Judge one round of a model: hard checks on the GLB, then stop or continue (skill v0.4). MIT.
+"""Judge one round of a model: hard checks on the GLB, then stop or continue (skill v0.8). MIT.
 
 Usage:
   python3 judge.py MODEL.glb --known height=0.80 --look different [--for ar|print] [--history judge.json]
 
 --known    one real dimension in metres: width, height, depth or longest. Repeat it if you know more.
+--of       the part names, with commas, if the known dimension is of these parts only (a bag without its hooks).
 --look     what YOU saw when you compared the renders with the photo:
              match      no important difference
              different  there is a difference that you can fix
@@ -12,6 +13,23 @@ Usage:
            that the user asked for.
 --for      ar (default) or print. A 3D print must be a closed mesh; for AR an open mesh is a note.
 --budget   the most triangles. Default 300000.
+--rounds   the most rounds before the judge says stop. Default 6. Set it to the number that you planned.
+--faults   faults.json: your list of what is wrong. While a fault that you can fix is open, the judge does not
+           accept `match`. It then permits one more round than --rounds. The file is:
+           {"round": 2,
+            "looked": {"tiles_front": "what you saw", "close": "...", "close_back": "...", "around": "..."},
+            "faults": [{"id": 1, "part": "heel", "place": "front edge, from behind", "wrong": "a dark gap",
+                        "state": "open"}]}
+           state: open     you can fix it, and it is still there
+                  fixed    you looked at the same place in this round, and it is gone
+                  cannot   add "why", which starts with one of these:
+                             no evidence:  no photo and no reference shows how it is
+                             no tool:      the skill has no method for it. Name what is missing
+                             tried:        it was open in an earlier round, and your correction did not work
+           Keep each fault in the list with the same id until the end. A fault that you know but do not list is
+           the worst result: the customer finds it.
+--sheets   the pictures that `looked` must describe, with commas between them. round.py gives this.
+--anyway   judge with the open faults, because the time is at its end.
 --history  one JSON file for all rounds of this model. Default judge.json next to the model.
            Delete it before you start a new model.
 
@@ -90,8 +108,8 @@ def local_matrix(node):
 
 
 def triangles(doc, blob):
-    """Every triangle in the default scene, as three world positions. Also the parts with no material."""
-    out, bare = [], []
+    """Every triangle in the default scene, as three world positions, the parts with no material, and the points of each part."""
+    out, bare, parts = [], [], {}
     nodes = doc.get("nodes", [])
     scenes = doc.get("scenes") or [{"nodes": list(range(len(nodes)))}]
     stack = [(n, IDENTITY) for n in scenes[doc.get("scene", 0)].get("nodes", [])]
@@ -111,10 +129,11 @@ def triangles(doc, blob):
                 tuple(m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r] for r in range(3))
                 for p in accessor(doc, blob, prim["attributes"]["POSITION"], 3)
             ]
+            parts.setdefault(node.get("name", f"node {index}"), []).extend(points)
             ids = [i[0] for i in accessor(doc, blob, prim["indices"], 1)] if "indices" in prim else range(len(points))
             ids = list(ids)
             out += [(points[ids[i]], points[ids[i + 1]], points[ids[i + 2]]) for i in range(0, len(ids) - 2, 3)]
-    return out, bare
+    return out, bare, parts
 
 
 def open_edges(tris, longest):
@@ -130,13 +149,59 @@ def open_edges(tris, longest):
     return sum(1 for n in edges.values() if n % 2)
 
 
+WHY = ("no evidence:", "no tool:", "tried:")
+
+
+def read_faults(path, number, sheets, before):
+    """The open faults, all faults, and what is wrong with the list itself."""
+    bad = []
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        faults = data["faults"]
+        looked = data.get("looked") or {}
+        ids = [f["id"] for f in faults]
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        return [], [], [f"{path} cannot be read ({type(err).__name__}: {err}). Write it, see the top of judge.py"]
+    if data.get("round") != number:
+        bad.append(f"it is for round {data.get('round')}, and this is round {number}: look again, then update it")
+    missing = [s for s in sheets if not str(looked.get(s, "")).strip()]
+    if missing:
+        bad.append(f"`looked` does not say what you saw in: {', '.join(missing)}")
+    if len(set(ids)) != len(ids):
+        bad.append("two faults have the same id")
+    old = {f["id"]: f for r in before for f in r.get("faults", [])}
+    for i in old:
+        if i not in ids:
+            bad.append(f"fault {i} ({old[i].get('part')}: {old[i].get('wrong')}) is not in the list now. Say if it is fixed")
+    was_open = {f["id"] for r in before for f in r.get("faults", []) if f.get("state") == "open"}
+    for f in faults:
+        name = f"fault {f['id']} ({f.get('part')})"
+        if not all(str(f.get(k, "")).strip() for k in ("part", "place", "wrong")):
+            bad.append(f"{name} needs part, place and wrong")
+        if f.get("state") not in ("open", "fixed", "cannot"):
+            bad.append(f"{name}: state must be open, fixed or cannot")
+        why = str(f.get("why", "")).strip().lower()
+        if f.get("state") == "cannot":
+            if not why.startswith(WHY) or len(why.split(":", 1)[1].strip()) < 10:
+                bad.append(f"{name}: `why` must start with {' or '.join(WHY)} and then give the reason")
+            elif why.startswith("tried:") and f["id"] not in was_open:
+                bad.append(f"{name}: it was not open in an earlier round, so nothing was tried. Make it open")
+    return [f for f in faults if f.get("state") == "open"], faults, bad
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("model")
     p.add_argument("--known", action="append", default=[])
+    p.add_argument("--of", default="")
     p.add_argument("--look", choices=("match", "different", "same"), required=True)
     p.add_argument("--for", dest="use", choices=("ar", "print"), default="ar")
     p.add_argument("--budget", type=int, default=300_000)
+    p.add_argument("--rounds", type=int, default=MAX_ROUNDS)
+    p.add_argument("--faults")
+    p.add_argument("--sheets", default="")
+    p.add_argument("--anyway", action="store_true")
     p.add_argument("--history")
     args = p.parse_args()
 
@@ -154,9 +219,12 @@ def main():
         packed = COMPRESSION & set(doc.get("extensionsUsed", []))
         if packed:
             raise ValueError(f"the GLB uses {', '.join(sorted(packed))}: export it again without compression")
-        tris, bare = triangles(doc, blob)
+        tris, bare, parts = triangles(doc, blob)
         if not tris:
             raise ValueError("the GLB has no triangles")
+        of = [x.strip() for x in args.of.split(",") if x.strip()]
+        if set(of) - set(parts):
+            raise ValueError(f"--of: no part has the name {', '.join(sorted(set(of) - set(parts)))}. The parts are {', '.join(sorted(parts))}")
     except (OSError, ValueError, KeyError, IndexError, struct.error) as err:
         print(json.dumps({"decision": "error", "message": str(err) or type(err).__name__}, indent=2))
         return 3
@@ -168,9 +236,13 @@ def main():
     size["longest"] = max(size.values())
     holes = open_edges(tris, size["longest"])
 
+    measured = size
+    if of:
+        spans = [max(c) - min(c) for c in zip(*(pt for name in of for pt in parts[name]))]
+        measured = {**dict(zip(("width", "height", "depth"), spans)), "longest": max(spans)}
     for side, want in known.items():
-        if abs(size[side] - want) > want * SIZE_TOLERANCE:
-            fails.append(f"size: {side} is {size[side]:.4f} m and must be {want:.4f} m")
+        if abs(measured[side] - want) > want * SIZE_TOLERANCE:
+            fails.append(f"size: {side} {'of ' + ', '.join(of) + ' ' if of else ''}is {measured[side]:.4f} m and must be {want:.4f} m")
     if not known:
         notes.append("size: no real dimension was given, so nothing checked the size")
     if abs(low[1]) > FLOOR_TOLERANCE:
@@ -190,18 +262,29 @@ def main():
     if os.path.exists(history_path):
         with open(history_path) as f:
             rounds = json.load(f)["rounds"]
-    rounds.append({"round": len(rounds) + 1, "model": os.path.abspath(args.model), "look": args.look, "fails": fails})
+    open_now, faults, bad = [], [], []
+    if args.faults:
+        open_now, faults, bad = read_faults(args.faults, len(rounds) + 1, [s for s in args.sheets.split(",") if s], rounds)
+        if bad and not args.anyway:
+            print(json.dumps({"decision": "error", "message": "The fault list is not complete. Correct it, then run "
+                              "the same command again. This round is not judged yet.", "list": bad}, indent=2))
+            return 3
+    look = "different" if open_now and args.look == "match" else args.look
+    limit = args.rounds + (1 if open_now else 0)
+    rounds.append({"round": len(rounds) + 1, "model": os.path.abspath(args.model), "look": look, "fails": fails,
+                   "faults": faults})
 
     # Fewer hard failures wins, then a match, then the newest round.
     best = min(rounds, key=lambda r: (len(r["fails"]), r["look"] != "match", -r["round"]))
-    if not fails and args.look == "match":
+    names = "; ".join(f"{f['part']}, {f['place']}: {f['wrong']}" for f in open_now)
+    if not fails and look == "match":
         decision, why = "done", "The hard checks pass and the model matches."
-    elif len(rounds) >= MAX_ROUNDS:
-        decision, why = "stop", f"This was round {MAX_ROUNDS}, the limit."
+    elif len(rounds) >= limit:
+        decision, why = "stop", f"This was round {len(rounds)}, and the limit is {limit}."
     elif len(rounds) >= 2 and all(r["look"] == "same" for r in rounds[-2:]):
         decision, why = "stop", "Two rounds changed nothing that you can see."
     else:
-        decision, why = "continue", fails[0] if fails else "Fix the largest difference that you saw."
+        decision, why = "continue", fails[0] if fails else f"Fix the open faults: {names}" if names else "Fix the largest difference that you saw."
 
     verdict = {
         "decision": decision,
@@ -210,6 +293,7 @@ def main():
         "best_round": best["round"],
         "best_model": best["model"],
         "fails": fails,
+        "open_faults": open_now,
         "notes": notes,
         "size_cm": {k: round(v * 100, 2) for k, v in size.items() if k != "longest"},
         "triangles": len(tris),

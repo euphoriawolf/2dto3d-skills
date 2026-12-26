@@ -18,6 +18,9 @@ Writes JSON:
   cols               [[x_m, bottom_m, top_m], ...]  x from the left edge; use for side profiles
   mask               path of the mask PNG it saved (white = product). Look at it.
 
+--grid writes PHOTO_grid.png and stops: the photo, larger, with a numbered pixel grid. Use it to read
+the pixel position of a logo corner, a seam or a lace. --area x0,y0,x1,y1 shows one part larger.
+
 --bg chooses how the background is found:
   corners (default)  the colour of the photo corners
   white              pure white; use for white-background packshots
@@ -58,16 +61,40 @@ def product_mask(im, bg="corners", threshold=18, holes=False):
     return m if holes else fill_holes(m)
 
 
+def draw_grid(path, area=None):
+    im = Image.open(path).convert("RGB")
+    x0, y0, x1, y1 = area or (0, 0, im.width, im.height)
+    k = max(1, min(8, round(1500 / max(x1 - x0, y1 - y0))))
+    big = im.crop((x0, y0, x1, y1)).resize(((x1 - x0) * k, (y1 - y0) * k), Image.LANCZOS)
+    d = ImageDraw.Draw(big, "RGBA")
+    step = next(s for s in (5, 10, 20, 50, 100, 200, 500) if s * k >= 55)
+    for x in range((x0 // step + 1) * step, x1, step):
+        d.line([((x - x0) * k, 0), ((x - x0) * k, big.height)], fill=(255, 0, 80, 110))
+        d.text(((x - x0) * k + 2, 2), str(x), fill=(220, 0, 60))
+    for y in range((y0 // step + 1) * step, y1, step):
+        d.line([(0, (y - y0) * k), (big.width, (y - y0) * k)], fill=(0, 90, 255, 110))
+        d.text((2, (y - y0) * k + 1), str(y), fill=(0, 60, 220))
+    out = os.path.splitext(path)[0] + "_grid.png"
+    big.save(out)
+    print("wrote", out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("photo")
-    ap.add_argument("--known", required=True, help="width=METRES or height=METRES")
+    ap.add_argument("--known", help="width=METRES or height=METRES")
     ap.add_argument("--bg", default="corners", choices=["corners", "white", "saturation"])
     ap.add_argument("--threshold", type=int, default=18)
     ap.add_argument("--step", type=int, default=4, help="sample every N pixels")
     ap.add_argument("--holes", action="store_true", help="keep enclosed gaps (handle openings) as background")
     ap.add_argument("--out")
+    ap.add_argument("--grid", action="store_true", help="only draw a numbered pixel grid on the photo")
+    ap.add_argument("--area", help="with --grid: x0,y0,x1,y1 in pixels")
     a = ap.parse_args()
+    if a.grid:
+        return draw_grid(a.photo, tuple(int(v) for v in a.area.split(",")) if a.area else None)
+    if not a.known:
+        ap.error("--known is required (width=METRES or height=METRES)")
 
     im = Image.open(a.photo).convert("RGB")
     mask = product_mask(im, a.bg, a.threshold, holes=a.holes)
@@ -93,6 +120,8 @@ def main():
             cols.append([round((x - x0) * mpp, 5), round((y1 - 1 - max(ys)) * mpp, 5), round((y1 - 1 - min(ys)) * mpp, 5)])
 
     base = os.path.splitext(a.out or a.photo)[0]
+    if not a.out and not os.access(os.path.dirname(os.path.abspath(a.photo)), os.W_OK):
+        base = os.path.basename(base)  # the folder of the photo is read-only: write here
     mask_path = base + "_mask.png"
     mask.save(mask_path)
     out = {

@@ -1,12 +1,13 @@
-"""Silhouette overlap between product photos and the rendered model (skill v0.4).
+"""Silhouette overlap between product photos and the rendered model (skill v0.6).
 
 Usage:
   python3 compare.py RENDER_DIR PHOTO.png [PHOTO.png ...]
   python3 compare.py RENDER_DIR --pairs PHOTO.png [PHOTO.png ...]
+  ... --bg saturation    use this when a floor shadow joins a coloured product
 
 --pairs needs the match_<photo>.png files from render_check.py --match. It writes
 RENDER_DIR/pairs.png: each photo (left) next to the model from the same angle (right), and prints
-the mean colour of both. Give this sheet to the critic.
+the outline overlap from that angle and the mean colour of both. --out NAME.png changes the file name. Give this sheet to the critic.
 
 For each photo: make a mask of the product (the background is the colour of the photo's
 corners), then find the render silhouette (sil_*.png from render_check.py) that matches it best.
@@ -27,7 +28,11 @@ import sys
 
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from measure import product_mask  # noqa: E402
+
 SIDE = 128
+BG = "corners"
 
 
 def crop_square(mask):
@@ -53,15 +58,17 @@ def fill_holes(mask):
     return framed.crop((1, 1, inv.width + 1, inv.height + 1)).point(lambda v: 0 if v == 128 else 255)
 
 
-def photo_mask(path):
+def photo_mask(path, filled=True):
     im = Image.open(path).convert("RGB")
     im.thumbnail((512, 512))
+    if BG == "saturation":
+        return product_mask(im, BG, holes=not filled)
     w, h = im.size
     corners = [im.getpixel(p) for p in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)]]
     bg = tuple(sorted(c[i] for c in corners)[1] for i in range(3))
     diff = ImageChops.difference(im, Image.new("RGB", im.size, bg)).convert("L")
     mask = diff.point(lambda v: 255 if v > 18 else 0).filter(ImageFilter.MedianFilter(5))
-    return fill_holes(mask)
+    return fill_holes(mask) if filled else mask
 
 
 def render_mask(path):
@@ -97,7 +104,7 @@ def on_white(im, size=768):
     return sheet.convert("RGB")
 
 
-def pairs(render_dir, photos):
+def pairs(render_dir, photos, name="pairs.png"):
     rows = []
     for photo in photos:
         stem = os.path.splitext(os.path.basename(photo))[0]
@@ -108,7 +115,8 @@ def pairs(render_dir, photos):
         box = mask.getbbox() or (0, 0, *mask.size)
         k = im.width / mask.width
         model = Image.open(match).convert("RGBA")
-        print(f"{stem}: mean colour photo {mean_colour(im, mask.resize(im.size))}, "
+        same = iou(crop_square(photo_mask(photo)), crop_square(render_mask(match)))
+        print(f"{stem}: outline overlap from the angle of the photo {same:.3f}, mean colour photo {mean_colour(im, photo_mask(photo, filled=False).resize(im.size))}, "
               f"model {mean_colour(model, model.getchannel('A'))}")
         im = im.crop(tuple(round(v * k) for v in box))
         rows.append((on_white(im), on_white(model.crop(model.getchannel("A").getbbox()))))
@@ -116,14 +124,26 @@ def pairs(render_dir, photos):
     for i, (left, right) in enumerate(rows):
         sheet.paste(left, (0, 768 * i))
         sheet.paste(right, (768, 768 * i))
-    out = os.path.join(render_dir, "pairs.png")
+    out = os.path.join(render_dir, name)
     sheet.save(out)
     print(out)
 
 
 def main():
+    global BG
+    if "--bg" in sys.argv:
+        i = sys.argv.index("--bg")
+        BG = sys.argv[i + 1] if i + 1 < len(sys.argv) else ""
+        if BG not in ("corners", "saturation"):
+            raise SystemExit("--bg takes corners or saturation")
+        del sys.argv[i:i + 2]
+    name = "pairs.png"
+    if "--out" in sys.argv:
+        i = sys.argv.index("--out")
+        name = sys.argv[i + 1]
+        del sys.argv[i:i + 2]
     if sys.argv[2:3] == ["--pairs"]:
-        return pairs(sys.argv[1], sys.argv[3:])
+        return pairs(sys.argv[1], sys.argv[3:], name)
     render_dir, photos = sys.argv[1], sys.argv[2:]
     sils = {}
     for p in sorted(glob.glob(os.path.join(render_dir, "sil_*.png"))):

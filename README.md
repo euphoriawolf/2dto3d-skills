@@ -6,12 +6,12 @@ Free agent skills from [2dto3D](https://2dto3d.app). Your AI agent makes a reali
 
 | Skill | What it does |
 |---|---|
-| `photo-to-model` | Builds a product from photos in headless Blender, or draws an exact part from dimensions with CAD code. Checks each round and exports a GLB in metres (a part also as STEP and STL). |
+| `photo-to-model` | Builds a product from photos in headless Blender, or draws an exact part from dimensions with CAD code. Checks each side against the photos, asks a second agent for a review, and exports a GLB in metres (a part also as STEP and STL). |
 | `2dto3d` | Uses the 2dto3D MCP server: host a GLB, share it, show it in AR, or make a 2dto3D Pro model. |
 
 ## Requirements
 
-- For a product from photos: Blender 5.1 or later, and Python 3 with Pillow and numpy.
+- For a product from photos: Blender 5.1 or later, and Python 3 with Pillow, numpy, SciPy and scikit-image.
 - For a part with exact dimensions: Python 3 with build123d. Blender is optional.
 - [uv](https://docs.astral.sh/uv/) can supply the Python packages.
 - An AI agent that can run shell commands: Claude Code, Codex or Cursor.
@@ -40,11 +40,12 @@ Give your agent a product photo and one real dimension. For example:
 
 > Make a 3D model of this shoe. It is 29 cm long. Host it on 2dto3D.
 
-The agent builds the model, checks the renders, and gives you the viewer, AR and embed links.
+The agent builds the model, checks the renders, and gives you the viewer, AR and embed links. A
+detailed product takes up to an hour.
 
 ## 2dto3D Pro
 
-Soft products with deep folds, and products that need every side to be real, are better with
+Fur, knit, and products that need every side to be real, are better with
 2dto3D Pro. Pro makes the most realistic model from the photos in about 5 minutes, for $2 a
 model. See https://2dto3d.app/pricing.
 
