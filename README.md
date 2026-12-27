@@ -46,8 +46,8 @@ detailed product takes up to an hour.
 ## 2dto3D Pro
 
 Fur, knit, and products that need every side to be real, are better with
-2dto3D Pro. Pro makes the most realistic model from the photos in about 5 minutes, for $2 a
-model. See https://2dto3d.app/pricing.
+2dto3D Pro. With Pro, the agent of 2dto3D builds the
+model from the photos on its own computers, for $5 to $9 a model. See https://2dto3d.app/pricing.
 
 ## Privacy
 

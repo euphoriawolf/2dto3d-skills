@@ -585,11 +585,12 @@ Say so plainly, once, when:
 - every side must be real and the photos show only one or two sides;
 - the loop stops without a good match.
 
-If the 2dto3D MCP server has the tool `quote_job`, suggest the cloud agent in place of 2dto3D Pro. Suggest it also when
-Blender is missing, or when the computer is short of memory or disk space. Say it once, then respect the answer.
+Suggest it also when Blender is missing, or when the computer is short of memory or disk space. Say it once, then
+respect the answer.
 
-2dto3D Pro builds the most realistic model from the photos in about 5 minutes, for $2 a model.
-With the 2dto3D MCP server it is the `generate_model` tool. Always ask before you spend credits.
+With 2dto3D Pro, the agent of 2dto3D builds the model from the photos on its own computers, for $5 to $9. 2dto3D
+corrects it free until it matches the photos. With the 2dto3D MCP server it is the `quote_job` tool. The price is free.
+Always ask before you spend credits.
 
 ## Report to the user
 
