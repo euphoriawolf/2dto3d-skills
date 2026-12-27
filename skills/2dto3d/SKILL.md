@@ -27,6 +27,7 @@ not available, read `https://2dto3d.app/llms.txt` and do the setup steps in it.
 | `list_models` | Free | Lists the models in the account. |
 | `resize_model` | Free | Gives a finished model its real size, from one dimension in centimetres. |
 | `export_model` | Free | Every format is free. A new format takes about one minute. |
+| `report_build` | Free | Tells 2dto3D how far a local build came: the stage, the kind of product and the kind of problem. No photos and no text. |
 | `host_model` | Free (10 models) | Hosts a GLB that you made (for example in Blender): viewer, share link, AR and embed. |
 
 ## Rules

@@ -271,8 +271,10 @@ def finish(a):
               + "; ".join(f"{f.get('part')}: {f.get('wrong')}" for f in left))
         print(f"Correct build.py and run round {n + 1}. If the user wants to stop now, use --finish --anyway.")
         return 1
-    best = int(re.search(r"model_r(\d+)", v["best_model"])[1])
-    deliver(a, best, v, j["rounds"][v["best_round"] - 1].get("faults"))
+    best = a.best or int(re.search(r"model_r(\d+)", v["best_model"])[1])
+    if not os.path.exists(f"model_r{best}.glb"):
+        sys.exit(f"There is no model_r{best}.glb.")
+    deliver(a, best, v, None if a.best else j["rounds"][v["best_round"] - 1].get("faults"))
     out = json.load(open(f"{a.save}/result.json"))
     print({k: out[k] for k in ("size_cm", "triangles", "glb_mb", "best_round", "decision", "fails", "problems", "minutes_total")})
     print("faults that stay:", len(out["still_wrong"]))
@@ -337,6 +339,7 @@ def main():
     p.add_argument("--bg", default="corners", choices=("corners", "saturation"))
     p.add_argument("--build", default="build.py")
     p.add_argument("--save")
+    p.add_argument("--best", type=int, help="with --finish: deliver this round in place of the round that the judge chose")
     p.add_argument("--dir", default=".")
     for flag in ("--checks-only", "--finish", "--review", "--wait", "--anyway", "--child"):
         p.add_argument(flag, action="store_true")

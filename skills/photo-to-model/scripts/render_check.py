@@ -128,6 +128,9 @@ for o in meshes:
             "roughness": socket_value(bsdf, "Roughness"),
             "transmission": socket_value(bsdf, "Transmission Weight"),
         }
+        clear = materials[m.name]["transmission"]
+        if isinstance(clear, float) and clear > 0.3:
+            problems.append(f"material {m.name} uses transmission: a web viewer shows it as plain white on a white page. Use see_through() and edge_fins()")
         if textures and not o.data.uv_layers:
             problems.append(f"material {m.name} has an image texture but object {o.name} has no UV map")
     if not o.material_slots:

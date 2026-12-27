@@ -9,6 +9,7 @@ display.json has these fields. All positions use the axes of the GLB: X right, Y
   show    one or two of "spin", "close", "apart", "open". The viewer plays the first one by itself.
   why     one sentence: what this display lets a buyer see
   start   [azimuth, elevation] of the first view. Azimuth 0 is the front, 90 is the right side.
+          Elevation is -5 to 88, here and in each stop of "close".
   close   a list of 3 to 5 stops: {"at": [azimuth, elevation], "part": ["Gem"]}
           or {"at": [...], "point": [x, y, z], "size": 0.03} for a place on a large part
   apart   a list: {"part": ["Lid", "Hinge"], "to": [right, up, front]} in model radii (0.3 to 1.2)

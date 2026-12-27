@@ -507,9 +507,45 @@ def crown(obj, degrees=5.0):
 
 
 def glass_material(name, roughness=0.02, ior=1.5):
-    """Clear glass or clear plastic (ior 1.49 acrylic, 1.58 polycarbonate). Model it as one closed, solid
+    """For renders only: a web viewer shows it as plain white on a white page, so use see_through() for a product.
+    Clear glass or clear plastic (ior 1.49 acrylic, 1.58 polycarbonate). Model it as one closed, solid
     outer shape without an inner wall. After export_glb(), call add_glass(). Frosted glass: roughness 0.35."""
     return flat_material(name, (1, 1, 1), roughness, transmission=1.0, ior=ior)
+
+
+def see_through(name, rgb=(0.55, 0.58, 0.57), alpha=0.035, roughness=0.05):
+    """Clear or frosted glass and plastic that a person can see in a web viewer on a white page. rgb is LINEAR.
+    Clear: alpha 0.035, and add edge_fins() for the dark outline. Frosted: alpha 0.55, roughness 0.5, the colour of
+    the glass. Use it in place of glass_material(): a viewer shows a transmission material as plain white there."""
+    mat = flat_material(name, rgb, roughness)
+    _bsdf(mat).inputs["Alpha"].default_value = alpha
+    try:
+        mat.surface_render_method = "BLENDED"
+    except AttributeError:
+        mat.blend_method = "BLEND"
+    return mat
+
+
+def edge_fins(name, outer, wall, count=240, rgb=(0.07, 0.08, 0.08), alpha=0.03):
+    """The dark outline of round clear glass: thin sheets that stand inside the glass wall and point to the axis.
+    A person looks along them in the middle, so they do not show, and across them at the outline, where they add up.
+    outer: rows of (radius, z) in metres on the outside, from the bottom to the top, about 1 mm apart on curves.
+    wall: how wide the dark line is, in metres, about 6 % of the radius. A larger alpha gives a darker line."""
+    from math import cos, pi, sin
+    verts, faces = [], []
+    for k in range(count):
+        c, s, o = cos(2 * pi * k / count), sin(2 * pi * k / count), len(verts)
+        for r, z in outer:
+            r = r * 0.9985
+            q = r - min(wall, r * 0.5)
+            verts += [(r * c, r * s, z), (q * c, q * s, z)]
+        faces += [(o + 2 * i, o + 2 * i + 1, o + 2 * i + 3, o + 2 * i + 2) for i in range(len(outer) - 1)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.materials.append(see_through(name, rgb, alpha, 1.0))
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
 
 
 def add_glass(path, names, thickness, tint=(1, 1, 1), depth=0.05):

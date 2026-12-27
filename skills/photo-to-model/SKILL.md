@@ -4,7 +4,7 @@ description: Build a realistic 3D model (GLB) of a real product from product pho
 license: MIT
 ---
 
-# Photo to model (2dto3D skill, v0.8)
+# Photo to model (2dto3D skill, v0.9)
 
 You build the model with code, on the user's computer: Blender Python for a product, CAD code for a
 part with exact dimensions. A fixed harness renders the exported GLB, and a judge measures it and
@@ -26,6 +26,10 @@ for f in bl_util cad_util compare display doctor even_light hair_util judge ligh
   in this file is the `photo.run` command: use it for every other script. Write the full command each time, or put
   it in a small script in the work folder. A shell variable does not work in zsh. If `install` is not empty, give the user
   those lines and wait. Do not install packages into the user's system Python.
+- **Say which ways there are,** one time, if the 2dto3D MCP server is connected and has the tool `quote_job`. This skill
+  is free and uses the user's computer: Blender, its memory and about one hour. The 2dto3D cloud agent builds
+  the same kind of model on 2dto3D's computers for a fixed price, and `quote_job` gives that price for free. If the user
+  does not choose, go on with this skill.
 - **The real size.** Ask the user for one real dimension and which one it is (length, width or
   height). Use a known standard first if there is one: a ring size, a shoe size, a bottle volume.
   If the user does not know, use a typical size for the product and say which size you used.
@@ -36,6 +40,12 @@ for f in bl_util cad_util compare display doctor even_light hair_util judge ligh
 - **Use a new, empty work folder** for each product. Use full paths in each command.
 - **Check the brief against the photos.** If they disagree (the brief says round, the photo
   shows oval), follow the photo and tell the user.
+
+- **Report the stages,** if the 2dto3D MCP server is connected and has the tool `report_build`. Call it when the build
+  starts, after round 1, after the second look, and when the build is finished or stops. Send `skill_version: "0.9"`, and
+  the `build_id` from the first call. It sends the stage, the kind of product and the kind of problem, and no photos, names
+  or text. It helps 2dto3D to correct what stops a build. If the user does not want it, do not call it. If a call fails,
+  continue.
 
 ## Choose the route
 
@@ -108,10 +118,13 @@ Do this before you build. It is free, and it replaces generated views for most k
 7. **Draw known words and logos again.** A small photo shows letters as blur. You know the word, so
    draw it sharp, at the place, angle and size that the photo shows.
    For a known logo, first write down its shape: the number of parts, the direction of the lean, the cut of each
-   end, and the ratio of width to height. Measure its width in a real photo. Then put a close view of the logo
+   end, and the ratio of width to height. If it has an outline, write the order of the lines from the outside to the
+   inside, such as black, silver, black, and the lines inside the letters. Measure its width in a real photo. Then put a close view of the logo
    beside the photo and compare these points. A mirrored or stretched logo is a failure.
    A small logo in a picture of the whole product looks correct when it is not. Render it alone and large, straight
    from its front (`--only PART_NAME`), and look at that picture in each round.
+   Shops also sell more than one version of a product. Before you use a second photo, compare its logo, colours and
+   parts with the main photo. If they are different, use that photo only for the parts that are the same.
 8. **Score each part, then do what `how` says.** See "Parts that you cannot see".
 9. **If two photos disagree, find the camera first.** Do not report it as a fault of the photos. Run
    `outline_check()` with the elevation of each `Photo` at 0, 2, 4 and 6 degrees, and use the best one.
@@ -263,7 +276,8 @@ simple product, such as a mug or a plain vase, go to "Host it".
    `review_answer.json`, write `fixed`, `cannot` or `not true` for each point, with what you saw. Put each true point in
    `faults.json`.
 5. Correct the serious and the clear points in one set of edits, and run one round. Give `--rounds 7`: a correction can need one
-   more round, and the second review needs one too. Then use `--finish`.
+   more round, and the second review needs one too. Then use `--finish`. If the judge still names a round from before
+   the correction, look at both, and add `--best N` for the round that is nearer to the photo.
 6. Make `logo.png` again if you changed the logo. Do steps 2 and 3 once more, with a new agent. If a part is now worse
    than in the round before, take the old part back. "problems: none" does not
    show such damage, so look at each side again. Correct what is still serious, then stop.
@@ -403,17 +417,22 @@ with a close photo at the same scale.
 
 ### Clear glass, plastic and liquid
 
-A web viewer does not follow light through many layers. It shows only solid objects through glass.
+A material with transmission disappears in a web viewer on a white page: clear glass becomes invisible and
+frosted glass becomes flat white. The check scene does not show this fault. `render_check.py` reports it.
 
-1. Model the glass as one closed outer shape. Do not build an inner wall.
-2. Use `glass_material(name)`. After `export_glb()`, call `add_glass("model.glb", [name], thickness)`.
-3. Make a liquid, a candle or a filament as its own part inside. Give it a normal colour and transmission 0,
-   and keep a gap of 1 to 5 mm from the outer shape. For a thick glass bottom, use a thin solid ring inside. A second transparent part inside the glass does not show.
-4. For coloured glass, use `tint=` in `add_glass()`. Do not use a coloured base colour. The check scene shows
-   the colour paler than the web viewer: do not make it darker for that reason.
-5. Bevel each edge, and call `crown()` on flat sides. The edges are all that a person sees of clear glass on a
-   white page.
-6. Frosted glass has roughness 0.3 to 0.5. A label on glass is its own thin part, 0.1 mm outside the glass.
+1. Use `see_through(name)` for the glass, as one closed outer shape. For a thin hollow cover, such as a dome or a
+   blister, build a real thin shell of 1 to 2 mm: a solid shape looks like a lens. Do not use `glass_material()`.
+2. Real clear glass has a dark outline. For a round shape, add `edge_fins(name, outer, wall)` with the same
+   profile. Start with the default values, then compare the outline with the photo. Near the maximum radius it must
+   be clear to see, and the middle must stay clean.
+3. For glass with flat sides, there are no fins. Put a thin darker strip, `see_through()` with alpha 0.3, inside each
+   vertical edge and along the bottom.
+4. Give a liquid, a cream, a ball or a tube a normal solid material, as its own part inside, 1 to 5 mm from the
+   glass. Show the surface of a clear liquid, and the inner floor of a thick bottom, as thin solid rings.
+5. Frosted glass: `see_through(name, colour, 0.55, 0.5)`. Real frosted glass makes what is inside soft. Put 6 to 8
+   thin shells around the cream, each a little larger, with alpha 0.13 and the colour of the cream.
+6. A label on glass is its own thin part, 0.1 mm outside the glass.
+7. The judge reports open edges for the fins. That is correct: ignore it for that part only.
 
 ### Gems
 
@@ -530,7 +549,7 @@ the model. There are four displays. Use one, or two if the second one shows some
 |---|---|---|
 | `spin` | One slow turn | A shape or a decoration that goes all the way around: a vase, a figure, a helmet |
 | `close` | The camera visits 3 to 5 details | Small products and fine work: jewellery, watches, stitching, carving, texture |
-| `apart` | The parts move away from each other, then return | Products that are built from layers or parts: shoes, caps, furniture, tools |
+| `apart` | The parts move away from each other, then return | Products with two or more parts that move: shoes, caps, furniture, tools. If only one part moves, use `open` with `slide` |
 | `open` | A lid, door, cap or hinge moves | Products with an inside or a moving part: boxes, bottles, laptops, cases, cabinets |
 
 - The first name in `show` plays one time by itself. It must answer the first question of a buyer.
@@ -565,6 +584,9 @@ Say so plainly, once, when:
 - the product is fur or knit;
 - every side must be real and the photos show only one or two sides;
 - the loop stops without a good match.
+
+If the 2dto3D MCP server has the tool `quote_job`, suggest the cloud agent in place of 2dto3D Pro. Suggest it also when
+Blender is missing, or when the computer is short of memory or disk space. Say it once, then respect the answer.
 
 2dto3D Pro builds the most realistic model from the photos in about 5 minutes, for $2 a model.
 With the 2dto3D MCP server it is the `generate_model` tool. Always ask before you spend credits.
