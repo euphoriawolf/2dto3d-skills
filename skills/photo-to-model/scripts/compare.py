@@ -8,6 +8,8 @@ Usage:
 --pairs needs the match_<photo>.png files from render_check.py --match. It writes
 RENDER_DIR/pairs.png: each photo (left) next to the model from the same angle (right), and prints
 the outline overlap from that angle and the mean colour of both. --out NAME.png changes the file name. Give this sheet to the critic.
+It also writes outline_<photo>.png, a map of the outline faults: red = the model is there and the product is not, blue = the
+product is there and the model is not. It prints the largest faults, with the area as in tiles_<photo>.png.
 
 For each photo: make a mask of the product (the background is the colour of the photo's
 corners), then find the render silhouette (sil_*.png from render_check.py) that matches it best.
@@ -104,6 +106,47 @@ def on_white(im, size=768):
     return sheet.convert("RGB")
 
 
+def outline_map(photo, match, out, side=256):
+    """Lay the outline of the model on the photo in the best way, then mark where the two are different."""
+    import numpy as np
+    from scipy.ndimage import distance_transform_edt, label
+    a, b = photo_mask(photo), render_mask(match)
+    a, b = a.crop(a.getbbox()), b.crop(b.getbbox())
+
+    def put(m, height):
+        m = m.resize((max(1, round(m.width * height / m.height)), round(height)), Image.BILINEAR)
+        sheet = Image.new("L", (3 * side, 2 * side), 0)
+        sheet.paste(m, ((3 * side - m.width) // 2, (2 * side - m.height) // 2))
+        return np.asarray(sheet) > 127
+    size = side * min(1, 2 * a.height / a.width)
+    pa, best = put(a, size), (-1, 1, 0, 0)
+    fa = np.fft.rfft2(pa)
+    for k in np.linspace(.9, 1.1, 21):  # size and place that give the largest overlap
+        pb = put(b, size * k)
+        both = np.fft.irfft2(fa * np.conj(np.fft.rfft2(pb)), pa.shape)
+        y, x = np.unravel_index(both.argmax(), both.shape)
+        same = both[y, x] / (pa.sum() + pb.sum() - both[y, x])
+        best = max(best, (same, k, y, x))
+    pb = np.roll(put(b, size * best[1]), best[2:], (0, 1))
+    ys, xs = np.nonzero(pa)
+    top, left, high, wide = ys.min(), xs.min(), np.ptp(ys) + 1, np.ptp(xs) + 1
+    whole, faults = max(high, wide), []
+    picture = np.full((*pa.shape, 3), 255, np.uint8)
+    picture[pa & pb] = 205
+    for wrong, colour, text in ((pb & ~pa, (225, 60, 50), "model too large"), (pa & ~pb, (50, 100, 230), "model missing")):
+        picture[wrong] = colour
+        deep, (parts, n) = distance_transform_edt(wrong), label(wrong)
+        for i in range(1, n + 1):
+            y, x = np.unravel_index(np.where(parts == i, deep, 0).argmax(), deep.shape)
+            row, column = (min(2, max(0, int(3 * (v - o) / s))) for v, o, s in ((y, top, high), (x, left, wide)))
+            faults.append((2 * deep[y, x] / whole * 100, f"{text} at {'ABC'[row]}{column + 1}"))
+    ys, xs = np.nonzero(pa | pb)
+    im = Image.fromarray(picture[max(0, ys.min() - 6):ys.max() + 7, max(0, xs.min() - 6):xs.max() + 7])
+    im.resize((im.width * 2, im.height * 2), Image.NEAREST).save(out)
+    faults = [f"{text}, {wide_:.0f} % of the product" for wide_, text in sorted(faults, reverse=True)[:5] if wide_ >= 1.5]
+    return best[0], faults
+
+
 def pairs(render_dir, photos, name="pairs.png"):
     rows = []
     for photo in photos:
@@ -118,6 +161,11 @@ def pairs(render_dir, photos, name="pairs.png"):
         same = iou(crop_square(photo_mask(photo)), crop_square(render_mask(match)))
         print(f"{stem}: outline overlap from the angle of the photo {same:.3f}, mean colour photo {mean_colour(im, photo_mask(photo, filled=False).resize(im.size))}, "
               f"model {mean_colour(model, model.getchannel('A'))}")
+        try:
+            same, faults = outline_map(photo, match, os.path.join(render_dir, f"outline_{stem}.png"))
+            print(f"outline of {stem}: overlap {same:.3f} in the best position. {'; '.join(faults) or 'No fault is wider than 1.5 %'}")
+        except ImportError:
+            print("The outline map needs scipy: use the photo.run command of doctor.py")
         im = im.crop(tuple(round(v * k) for v in box))
         rows.append((on_white(im), on_white(model.crop(model.getchannel("A").getbbox()))))
     sheet = Image.new("RGB", (1536, 768 * len(rows)), "white")

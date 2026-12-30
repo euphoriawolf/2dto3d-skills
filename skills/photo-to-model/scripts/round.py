@@ -1,4 +1,4 @@
-"""One command for one round of the photo-to-model skill (v0.8). MIT licence.
+"""One command for one round of the photo-to-model skill (v0.10). MIT licence.
 
 Put build.py in your work folder. It must export the GLB to the path in sys.argv[-1]. Then:
   python3 round.py 1 --photo front.png=0,0 --known height=0.19
@@ -18,6 +18,8 @@ Round N does this, in this order:
        tiles_PHOTO.png                 each area of the photo beside the same area of the model
        close.png, close_back.png       the front half and the back half, near
        around.png                      the four sides, then front and back from high and from low
+       outline_PHOTO.png               where the outline is wrong: red = too large, blue = missing
+       before.png                      from round 2: the round before above this round. What changed has a frame
        contact.png, clay.png, pairs.png, and with the options zoom.png, references.png and display.png
      Look at all of them. `looked` in faults.json needs one line for each tiles picture, close, close_back and around.
 
@@ -37,6 +39,8 @@ Options:
   --checks-only              do not build again. Use it to add --zoom to a finished round
   --save DIR                 also copy the results of each round to DIR/rounds, and new pictures to DIR/live
   --of NAME,NAME             --known is the size of these parts only, for example a bag without its hooks
+  --added NAME,NAME          parts that you added and that the photo does not show, such as a base. The pictures that
+                             are compared with the photo leave them out
   --wait                     wait again, if the command said that it still runs
   --dir FOLDER               the work folder (default: the current folder)
 
@@ -179,8 +183,36 @@ def zoom(check, photo_args, areas, bg):
     sheet.save(f"{check}/zoom.png")
 
 
+def before(n):
+    """The round before above this round, from all sides, so that a correction in one view cannot hide a new fault in another."""
+    from PIL import Image, ImageChops, ImageDraw
+    old, new = f"check{n - 1}/around.png", f"check{n}/around.png"
+    if not (os.path.exists(old) and os.path.exists(new)):
+        return
+    old, new = (Image.open(p).convert("RGB") for p in (old, new))
+    if old.size != new.size:
+        return
+    cell, half = new.width // 4, (new.width // 2, new.height // 2)
+    sheet = Image.new("RGB", (half[0], 2 * half[1] + 8), (120, 120, 120))
+    changed = ImageChops.difference(old, new).convert("L").point(lambda v: 255 if v > 24 else 0)
+    old, new = old.resize(half), new.resize(half)
+    draw, parts = ImageDraw.Draw(new), []
+    for i in range(8):
+        x, y = i % 4 * cell, i // 4 * cell
+        part = changed.crop((x, y, x + cell, y + cell))
+        share = part.histogram()[255] / cell ** 2
+        parts.append(f"{share:.1%}")
+        if share > .004:
+            box = part.getbbox()
+            draw.rectangle([(x + box[0]) // 2, (y + box[1]) // 2, (x + box[2]) // 2 - 1, (y + box[3]) // 2 - 1], outline=(225, 60, 50))
+    sheet.paste(old, (0, 0))
+    sheet.paste(new, (0, half[1] + 8))
+    sheet.save(f"check{n}/before.png")
+    print("changed since the round before, in the 8 pictures of around.png:", " ".join(parts))
+
+
 def sheets(check):
-    names = r"/(tiles_.*|pairs|contact|close|close_back|around|clay|zoom|references|display)\.png$"
+    names = r"/(tiles_.*|outline_.*|before|pairs|contact|close|close_back|around|clay|zoom|references|display)\.png$"
     return sorted(p for p in glob.glob(f"{check}/*.png") if re.search(names, p))
 
 
@@ -209,7 +241,7 @@ def work(a):
             print(f"THE BUILD FAILED (exit code {code}). The full log is logs/build{n}.log")
             return 1
     rc = os.path.join(HERE, "render_check.py")
-    jobs = {"views": ["--fast"] if n > 1 else [], "match": ["--match", *a.photo, *a.reference], "close": ["--close"],
+    jobs = {"views": ["--fast"] if n > 1 else [], "match": [*(["--hide", a.added] if a.added else []), "--match", *a.photo, *a.reference], "close": ["--close"],
             "around": ["--around"], "clay": ["--clay"]}
     if a.checks_only:
         jobs = {"match": jobs["match"]} if a.zoom else {}
@@ -233,7 +265,9 @@ def work(a):
         tool("compare.py", check, *paths, *bg)
         for name, s in load(f"{check}/compare.json", {}).items():
             print(f"nearest of the fixed views to {name}: {s['view']} ({s['iou']})")
-    print("\n".join(x for x in tool("compare.py", check, "--pairs", *paths, *bg).splitlines() if "mean" in x))
+    print("\n".join(x for x in tool("compare.py", check, "--pairs", *paths, *bg).splitlines() if "mean" in x or x.startswith("outline of")))
+    if n > 1 and not a.checks_only:
+        before(n)
     print("each area:", tool("tiles.py", check, *paths, *bg).replace("\n", " "))
     if a.reference:
         tool("compare.py", check, "--pairs", *[p.rsplit("=", 1)[0] for p in a.reference], "--out", "references.png")
@@ -331,6 +365,7 @@ def main():
     p.add_argument("--reference", action="append", default=[], metavar="PICTURE=AZIMUTH,ELEVATION")
     p.add_argument("--known", action="append", default=[])
     p.add_argument("--of", default="")
+    p.add_argument("--added", default="")
     p.add_argument("--look", choices=("match", "different", "same"))
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--zoom", action="append", default=[])
@@ -395,7 +430,7 @@ def main():
     if os.path.exists("logs/round.done"):
         print(open("logs/round.log").read().strip())
         sys.exit(int(open("logs/round.done").read()))
-    print(f"It still runs. End this turn now. Send ONLY this command in the next turn: python3 {os.path.abspath(__file__)} --wait --dir {os.getcwd()}")
+    print(f"It still runs. End this turn now. Send ONLY this command in the next turn, with the same Python command as this one: {os.path.abspath(__file__)} --wait --dir {os.getcwd()}")
 
 
 if __name__ == "__main__":

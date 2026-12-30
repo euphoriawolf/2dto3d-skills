@@ -27,11 +27,12 @@ def bake_modifiers(obj, name=None):
     so the UVs sit on the final smoothed surface, not on the cage. It removes obj: use what it returns."""
     dg = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
-    new = bpy.data.objects.new(name or obj.name, me)
+    name = name or obj.name
+    new = bpy.data.objects.new(name, me)
     new.matrix_world = obj.matrix_world.copy()
     bpy.context.scene.collection.objects.link(new)
     bpy.data.objects.remove(obj)
-    new.name = name or new.name
+    new.name = name  # the old object had this name until now, so Blender had put .001 on the new one
     return new
 
 

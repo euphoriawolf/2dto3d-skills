@@ -91,7 +91,7 @@ def lathe(name, profile, material, steps=128):
     p = np.array(profile, float)
     # Extra rows, so that the texture follows a long straight wall.
     rows = [p[0]]
-    size = np.ptp(p[:, 1])
+    size = max(np.ptp(p[:, 1]), p[:, 0].max())  # a thin disc is wide and not high
     for a, b in zip(p[:-1], p[1:]):
         n = max(int(np.linalg.norm(b - a) / (size / 40)), 1)
         rows += [a + (b - a) * t for t in np.arange(1, n + 1) / n]

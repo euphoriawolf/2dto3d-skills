@@ -8,6 +8,8 @@ Usage:
   blender -t 4 --background --factory-startup --python render_check.py -- MODEL.glb OUT_DIR
   ... -- MODEL.glb OUT_DIR --only seat,back   show only these objects (and their .001 copies), lit
                                              views only: a fast check of one part
+  ... -- MODEL.glb OUT_DIR --hide Base,Stand  leave out these objects. Use it with --match for a part that you
+                                             added and that the photo does not show
   ... -- MODEL.glb OUT_DIR --close           eight close pictures: the front half in OUT_DIR/close.png and
                                              the back half in OUT_DIR/close_back.png. Look at the seams,
                                              the edges and the surface. Add --only PART for a small part
@@ -68,6 +70,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=model_path)
 scene = bpy.context.scene
 
+hide = argv[argv.index("--hide") + 1].split(",") if "--hide" in argv else []
+for o in [o for o in scene.objects if o.type == "MESH" and (o.name in hide or re.sub(r"\.\d{3}$", "", o.name) in hide)]:
+    bpy.data.objects.remove(o)
 if only:
     # Delete the rest, so the camera frames the part and not the whole product.
     for o in [o for o in scene.objects if o.type == "MESH"]:

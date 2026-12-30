@@ -4,7 +4,7 @@ description: Build a realistic 3D model (GLB) of a real product from product pho
 license: MIT
 ---
 
-# Photo to model (2dto3D skill, v0.9)
+# Photo to model (2dto3D skill, v0.10)
 
 You build the model with code, on the user's computer: Blender Python for a product, CAD code for a
 part with exact dimensions. A fixed harness renders the exported GLB, and a judge measures it and
@@ -15,8 +15,8 @@ the folder of this file:
 
 ```bash
 B=https://2dto3d.app/skills/photo-to-model; mkdir -p scripts
-for f in functions functions-shoes realism reviewer; do curl -fsS -o $f.md $B/$f.md; done
-for f in bl_util cad_util compare display doctor even_light hair_util judge light_check measure prep_texture render_check round sculpt_util shape_util sure tile_util tiles turn wrap_util; do curl -fsS -o scripts/$f.py $B/scripts/$f.py; done
+for f in functions functions-shoes functions-figures realism reviewer; do curl -fsS -o $f.md $B/$f.md; done
+for f in bl_util cad_util compare display doctor even_light figure_body figure_util hair_util judge light_check measure prep_texture render_check round sculpt_util shape_util sure tile_util tiles turn wrap_util; do curl -fsS -o scripts/$f.py $B/scripts/$f.py; done
 ```
 
 ## Before you start
@@ -42,7 +42,7 @@ for f in bl_util cad_util compare display doctor even_light hair_util judge ligh
   shows oval), follow the photo and tell the user.
 
 - **Report the stages,** if the 2dto3D MCP server is connected and has the tool `report_build`. Call it when the build
-  starts, after round 1, after the second look, and when the build is finished or stops. Send `skill_version: "0.9"`, and
+  starts, after round 1, after the second look, and when the build is finished or stops. Send `skill_version: "0.10"`, and
   the `build_id` from the first call. It sends the stage, the kind of product and the kind of problem, and no photos, names
   or text. It helps 2dto3D to correct what stops a build. If the user does not want it, do not call it. If a call fails,
   continue.
@@ -55,7 +55,8 @@ for f in bl_util cad_util compare display doctor even_light hair_util judge ligh
 | A product from a photo that is round, boxy or softly curved | Blender. See "The loop". |
 | A padded product with deep folds (a quilted chair, a puffer jacket) | Blender. See "Deep folds from one photo". |
 | A plume, a brush, a fringe or a tassel | Blender. See "Hair and bristles". |
-| Fur or knit, or every side must be real and the photos show only one side | Say that this skill gives a weak result, and offer 2dto3D Pro. |
+| A person or a character with clothes: a game avatar, a cartoon figure, a statue, a doll | Blender and its free body add-on. See "People and characters". |
+| Fur or knit, or every side must be real and the photos show only one side | Say that this skill gives a weak result, and offer the 2dto3D cloud agent. |
 
 If a photo shows a simple part and the user gives its dimensions, use CAD.
 
@@ -167,6 +168,12 @@ The helper functions are in `functions.md`, with their arguments. Read that file
 - Plan for three rounds. Send the edits of `build.py` and the next `round.py` command together.
 - If `round.py` says that it still runs, send only the wait command that it prints. Do not use `sleep`.
 - If Blender stops without a message or with exit code 137, the memory ran out. Make the mesh or the texture smaller.
+- **Look at the outline map** (`outline_PHOTO.png`) before you judge the shape by eye. Red: the model is there and the product is
+  not. Blue: the product is there and the model is not. The report names the largest places and how wide they are. Correct
+  the shape, and not the camera, unless all the edges move to one side.
+- **From round 2, look at `before.png`.** It shows the round before above this round, from eight angles. A correction for the
+  photo must not damage a side that the photo does not show.
+- If you added a part that the photo does not show, such as a base or a stand, use `--added Base`.
 - Give each part its own name. Before the last round, add `--display display.json` (see "Choose the display").
 - Write `notes.json` with the list `for_approval` before you use `--finish`.
 
@@ -354,6 +361,7 @@ more than one.
 | Small products (rings, earrings) | Build in millimetres, then scale by 0.001 at the end. Blender's merge distances (Screw `merge_threshold` 0.01) are larger than a ring band in metres. |
 | Gems | See "Gems". |
 | A carved, cast or moulded figure, a bust, a handle, a toy animal | `sculpt_util.py`. See "Figures from one solid piece". |
+| A person or a character with clothes and hair | `figure_util.py`. See "People and characters". |
 | Clear glass, a bottle with liquid | See "Clear glass, plastic and liquid". |
 
 ### Quilting
@@ -459,6 +467,78 @@ one flat plate there, although it looks good in Blender.
 5. Use `solid_bake()` for wood and stone. The rings go through the figure, so all sides agree. For wood, put `heart`
    behind the figure if the photo shows ovals on the front.
 6. One photo gives a figure of the same design. It does not give an exact copy: say this in the report.
+
+### People and characters
+
+Do not build a real person from a photo, a sexual figure, or a naked figure of a child. For an invented character, a cartoon, a
+statue or a doll, do not shape the body from nothing: pose a free body, then put clothes on it.
+
+The body comes from MPFB (MakeHuman), a free add-on for Blender. The body and its shapes are CC0. It is a 46 MB download, so ask the
+user first. If they agree, run this one time:
+
+```bash
+curl -fsSL -o mpfb.zip https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad/add-on-mpfb-v2.0.18.zip
+shasum -a 256 mpfb.zip   # it must be c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad
+blender --command extension install-file -r user_default -e mpfb.zip
+```
+
+If the user does not want it, use `sculpt_util.py`, and say that the hands and the face are simpler.
+
+Read `functions-figures.md`. There are three files, and you run them in this order:
+
+1. **`body.json`,** with `figure_body.py`: the age, the build and the face. Do this one time. To find a shape by name:
+   `blender -b --python figure_body.py -- list nose`.
+2. **`figure.py`,** with `photo.run`: the pose, the clothes, the boots and the hair. It writes `parts.npz`.
+3. **`build.py`,** with `round.py`: the materials and the small hard parts. It loads `parts.npz` with `load_figure()`.
+
+Work in this order:
+
+1. **Find the camera.** Read the scale from the height of the figure, and the elevation from the floor and the feet: if you see
+   the top of the shoes, it is 8 to 15 degrees. Use the same elevation in `View` and in `--photo`.
+2. **Read the joints in the picture** with `measure.py --grid`: the hip, the knees, the ankles, the elbows, the wrists and the ends of
+   the hands. A joint is in the middle of the limb, below the cloth. A shoulder and a hip are not on the outline.
+3. **Pose the body.** `pose()` prints how far each joint is from its pixel. More than 15 pixels in a picture of 1000 pixels is a
+   fault. If it says that a limb is too short, use `sizes=`. A stylized figure often has a larger head and shorter arms.
+4. **Compare the body with the picture before you make clothes:** `fig.look("pose.png", photo="photo.png")`. Look at the space
+   between the arms and the body, and at the turn of the chest. A fault in the pose goes into each part above it. Call `look()` again
+   after each part: it is much faster than a round.
+5. **Make one garment at a time,** with a large cell first. Give an outer garment more `gap` than the one below it. Read the hem, the
+   ends of the sleeves and the waist in the picture.
+6. **Draw the folds that you see,** with `fold()`. Put 4 to 10 large folds on a garment. Most of them are at the elbows, the knees, the
+   waist and above the shoes. Give the back its own folds: a smooth back looks like plastic.
+7. **Put panels and bands on the cloth** with `patch()`, `drawn()` and `band()`. A panel that goes around to the side needs `patch()`.
+   Give it straight edges or a few points in a smooth line: each point that you read in the picture has an error of some pixels.
+8. **Make the boots before the trousers** if the trousers hang over them, then use `over()`. A strap that you see
+   on a boot is `skin_band(..., boot=True)`, below the hem.
+9. **Make the hair from locks.** Find the parting, then `sweep()` to each side, then `back()`. Look at the hairline: the forehead and
+   the ears must be visible as in the picture. A ponytail or a braid is `tail()`, with a tie over its root.
+10. **Call `hide()` for each garment.** The skin below it goes away, so it cannot come through.
+11. **Set the size in `build.py`** with `fit_to_size()`. The highest point is often a raised hand or the hair, and not the height
+    that you gave to `pose()`.
+12. **Make the last round** with a cell of height / 330 for the clothes.
+
+These are the faults that such a figure usually has. Look for each one in the pictures:
+
+| Fault | Correction |
+|---|---|
+| The clothes look like a wetsuit | More `gap`, and deeper folds |
+| The cloth looks like bark or like leather | Fewer and larger folds. Give cloth a roughness of 0.7 to 0.9 |
+| The hair looks like a helmet | More locks with different ends, and a hairline that is not straight |
+| The armpit below a raised or open arm is too full | Less `gap` near the shoulder (trunk from t 0.6, arm to t 0.5), less `lift`, and a narrower chest in `body.json` |
+| The outline does not get better after two corrections of one place | Stop. Keep the better one, and put the difference on the approval list |
+| A hand on the hip floats | `elbow_near=False, wrist_near=False`, and the wrist on its pixel. Do not make the arm longer than `pose()` asks for |
+| The face looks sad or angry | `brow_tilt` in `skin_picture()`. Judge it on the head alone |
+| A thin layer has holes or a torn edge | A smaller `cell`, or a thickness of at least 1.5 cells |
+| Glasses, a hat or a strap are too large or float | Take the places from `face()` and `at()`, not from your eye |
+| A band goes away from the arm | `skin_band()` on skin, and `band()` on cloth |
+| The cloth has one flat colour | `photo_material()` or a small tile with the wear, the seams and the shine that the picture shows |
+| A lace, a strap, a watch or an earring is missing | Compare the picture with the list of parts, from the head to the feet |
+| The face is empty | `skin_picture()`, then render the head alone and large |
+| More than 300,000 triangles | Fewer triangles for the hair and the clothes in `load_figure()` |
+
+The figure must stand without help. If it does not, add a thin plain base as its own part, and put it on the approval list. The
+back, the depth of the pose and the size are guesses if there is one picture: put them on the list too. One picture gives a figure of the
+same design, and the face is not an exact copy.
 
 ### Woven cloth on large panels
 
@@ -577,7 +657,7 @@ If the 2dto3D MCP server is connected (`https://mcp.2dto3d.app/mcp`):
 Hosting is free for 10 models per account. If the MCP server is not connected, give the user the GLB path
 and the setup link `https://2dto3d.app/mcp`.
 
-## When to suggest 2dto3D Pro
+## When to suggest the 2dto3D cloud agent
 
 Say so plainly, once, when:
 
@@ -588,7 +668,7 @@ Say so plainly, once, when:
 Suggest it also when Blender is missing, or when the computer is short of memory or disk space. Say it once, then
 respect the answer.
 
-With 2dto3D Pro, the agent of 2dto3D builds the model from the photos on its own computers, for $5 to $9. 2dto3D
+The agent of 2dto3D builds the same kind of model from the photos on its own computers, for $5 to $9. 2dto3D
 corrects it free until it matches the photos. With the 2dto3D MCP server it is the `quote_job` tool. The price is free.
 Always ask before you spend credits.
 

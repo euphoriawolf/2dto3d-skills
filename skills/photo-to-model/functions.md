@@ -5,6 +5,8 @@ Made from the source by a script. Each line is `name(arguments)`: what it does. 
 
 ## bl_util.py (every product)
 
+It runs in Blender.
+
 - `reset_scene()`: 
 - `bake_modifiers(obj, name=None)`: Return a new plain mesh object with every modifier applied. Use it before UV projection, so the UVs sit on the final smoothed surface, not on the cage. It removes obj: use what it returns.
 - `clear_uvs(obj)`: Remove every UV layer. Curve-to-mesh and some primitives add one; the glTF exporter writes the FIRST layer, so a projection added second is silently ignored.
@@ -30,6 +32,8 @@ Made from the source by a script. Each line is `name(arguments)`: what it does. 
 
 ## shape_util.py (shapes, seams, stones, quilting)
 
+It runs in Blender.
+
 - `curve(points)`: A smooth curve through (x, y) points that never overshoots (monotone cubic).
 - `soften(a, sigma, loop=False)`: Gaussian smoothing along the first axis.
 - `grid_mesh(name, rows, material, loop=False, flip=False, v=None)`: A mesh from an array (rows, columns, 3). loop: the last column joins the first. The UV map covers 0..1 one time. v: optional v value of each row.
@@ -40,10 +44,14 @@ Made from the source by a script. Each line is `name(arguments)`: what it does. 
 
 ## hair_util.py (hair, plumes, brushes)
 
+It runs in Blender.
+
 - `hair_material(name, dark, middle, light, folder, roughness=0.55)`: The colour across the picture is the tone of the strand. The colour up the picture goes from the root, which is in shadow, to the tip. The colours are 0 to 255, from the photo.
 - `strands(name, roots, tips, out, material, width=0.0009, clumps=0.065, wave=0.008, seed=4)`: One mesh with a strip of 5 triangles for each strand. All lengths are in metres.
 
-## sculpt_util.py (deep folds from one photo)
+## sculpt_util.py (figures from one solid piece)
+
+It runs with `photo.run`, because Blender has no scipy. Only load_sculpt() and solid_bake() run in Blender.
 
 - `join(a, b, soft=0.002)`: Both shapes, with a rounded joint.
 - `common(a, b, soft=0.002)`: Only the space that is in both shapes.
@@ -52,4 +60,4 @@ Made from the source by a script. Each line is `name(arguments)`: what it does. 
 - `solid_bake(high, low, colours, out, kind='wood', heart=(0.0, 0.17), ring=0.002, size=4096, roughness=0.6)`: Colour the figure as if it comes from one solid block, then bake it. There is no seam and no stretched photo. kind "wood": rings around an upright tree. heart is the (x, y) place of the middle of the tree: behind the figure, the front gets ovals and the sides get straight lines. ring: the width of one year in metres. kind "stone": soft clouds and thin veins. ring is the size of the clouds. colours: three sRGB colours from the photo, 0 to 255: light, dark, and the pores or veins.
 
 
-For a shoe, laces, or photos around a bag, also read `functions-shoes.md`.
+For a shoe, laces, or photos around a bag, also read `functions-shoes.md`. For a person or a character with clothes, also read `functions-figures.md`.

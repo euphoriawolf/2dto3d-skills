@@ -15,6 +15,8 @@
 - `bumper(info, material, half_low, half_high, top, lift, name='bumper')`: The rubber of the outsole that comes up over the toe: a panel on the surface of a shoe(). half_low, half_high: half width at the ground and at its top edge. top: its height above the ground side of the toe. lift: how far it is in front of the surface. Same unit as shoe().
 ## wrap_util.py (photos around a shoe or a bag, laces, print)
 
+It runs in Blender.
+
 - `read_image(path)`: Pixels as float32, 0..255, sRGB as stored, first row at the BOTTOM of the picture.
 - `write_image(name, a, path, data=False)`: Save an array of 0..255 (first row at the bottom) and return the Blender image.
 - `blur(a, sigma, wrap=(False, False), axes=(0, 1))`: Gaussian blur of the first two axes, or of one of them (three box passes).
