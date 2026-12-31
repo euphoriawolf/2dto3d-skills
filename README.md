@@ -7,7 +7,7 @@ Free agent skills from [2dto3D](https://2dto3d.app). Your AI agent makes a reali
 | Skill | What it does |
 |---|---|
 | `photo-to-model` | Builds a product from photos in headless Blender, or draws an exact part from dimensions with CAD code. Checks each side against the photos, asks a second agent for a review, and exports a GLB in metres (a part also as STEP and STL). |
-| `2dto3d` | Uses the 2dto3D MCP server: host a GLB, share it, show it in AR, or make a 2dto3D Pro model. |
+| `2dto3d` | Uses the 2dto3D MCP server: host a GLB, share it, show it in AR, or order a model from the 2dto3D agent. |
 
 ## Requirements
 
@@ -43,11 +43,11 @@ Give your agent a product photo and one real dimension. For example:
 The agent builds the model, checks the renders, and gives you the viewer, AR and embed links. A
 detailed product takes up to an hour.
 
-## 2dto3D Pro
+## Build in our cloud
 
-Fur, knit, and products that need every side to be real, are better with
-2dto3D Pro. With Pro, the agent of 2dto3D builds the
-model from the photos on its own computers, for $5 to $9 a model. See https://2dto3d.app/pricing.
+The 2dto3D agent can also build the model on our computers. It costs $5 to $9 a model, because we
+pay for the computer and the AI. You get the price before the build starts. See
+https://2dto3d.app/pricing.
 
 ## Privacy
 

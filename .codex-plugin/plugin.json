@@ -16,7 +16,7 @@
   "interface": {
     "displayName": "2dto3D",
     "shortDescription": "Product photos to 3D models",
-    "longDescription": "2dto3D turns photos of real products into realistic 3D models (GLB) at their real size, and hosts them with an interactive viewer, a share link, AR for iPhone and Android, and an embed code.\n\nFree: host a GLB that you already have, up to 10 models per account, and export it. With the bundled photo-to-model skill, Codex can also build the model in your own Blender and then host it.\n\n2dto3D Pro: make the most realistic model from 1 to 4 photos of one object, in about 5 minutes, for 10 credits (about $2) a model. Credits are bought on 2dto3d.app; the plugin never takes payment.\n\nFor online stores, 3D artists and developers. A model takes about 5 minutes, so it is not ready at once. Pro needs photos of one real object; it does not make models from text.",
+    "longDescription": "2dto3D makes realistic 3D models (GLB) of real products at their real size, and hosts them with an interactive viewer, a share link, AR for iPhone and Android, and an embed code.\n\nOn your computer: the bundled photo-to-model skill lets Codex build the model in your own Blender from product photos. 2dto3D then hosts it. Hosting and exports are free for up to 10 models per account.\n\nIn our cloud: the 2dto3D agent builds the model part by part from your photos. You get the price first, and nothing starts until you accept it. Credits are bought on 2dto3d.app; the plugin never takes payment.\n\nFor online stores, 3D artists and developers. A build takes about half an hour to an hour.",
     "developerName": "2dto3D",
     "category": "Design",
     "capabilities": [
@@ -46,9 +46,9 @@
           "positive": [
             {
               "description": "Check the account balance and prices",
-              "prompt": "How many 2dto3D credits do I have, and how many models can I make?",
+              "prompt": "How many 2dto3D credits do I have, and how many models can I host?",
               "tools_triggered": "get_account",
-              "expected_behavior": "Returns the balance of the connected account (30 credits on the review account), the number of Pro models it can pay for (3), and the prices. Nothing is charged."
+              "expected_behavior": "Returns the credit balance of the connected account, the limit of 10 hosted models, and the prices. Nothing is charged."
             },
             {
               "description": "Host a GLB for free and get its links",
@@ -69,10 +69,10 @@
               "expected_behavior": "Finds the ring, asks for a USDZ, and returns the USDZ download URL (from the model files for a hosted model). Nothing is charged."
             },
             {
-              "description": "Make a Pro 3D model from a product photo",
-              "prompt": "Make a 3D model of this product photo with 2dto3D: https://api.2dto3d.app/images/38cc9e6a-d8c2-4ab4-9fcb-511db7f9e4a7/front_view.png",
-              "tools_triggered": "get_account, generate_model, get_model",
-              "expected_behavior": "Confirms the 10-credit cost, starts one model, says it takes about 5 minutes, then returns the viewer link, AR link and embed code when get_model reports ready. 10 credits are used."
+              "description": "Get a price for a cloud build from a product photo",
+              "prompt": "How much does 2dto3D charge to build this product in 3D? https://api.2dto3d.app/images/38cc9e6a-d8c2-4ab4-9fcb-511db7f9e4a7/front_view.png",
+              "tools_triggered": "quote_job, get_job",
+              "expected_behavior": "Sends the photo to the 2dto3D agent and returns a price or a question. No build starts and nothing is charged."
             }
           ],
           "negative": [
@@ -91,10 +91,10 @@
           ]
         },
         "commerce": false,
-        "commerce_description": "The plugin does not sell or take payment. When an account has no credits, generate_model charges nothing and returns a link to the 2dto3D billing page, where the person buys credits on 2dto3d.app."
+        "commerce_description": "The plugin does not sell or take payment. When an account has no credits, start_job charges nothing and returns a link to the 2dto3D billing page, where the person buys credits on 2dto3d.app."
       },
       "publication": {
-        "release_notes": "Initial release: free GLB hosting with viewer, AR and embed links, Pro 3D models from product photos, exports, and the photo-to-model skill."
+        "release_notes": "Initial release: free GLB hosting with viewer, AR and embed links, exports, the photo-to-model skill, and builds by the 2dto3D agent."
       }
     }
   }
