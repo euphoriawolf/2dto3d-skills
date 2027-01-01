@@ -30,8 +30,9 @@ def clean(name):
     return re.sub(r"[\[\].:/]", "", re.sub(r"\s", "_", name)).lower()
 
 
-def parts(path):
-    """[(names, low corner, high corner)] of each mesh, for a GLB without rotation or scale in its nodes."""
+def parts(path, turned):
+    """[(names, low corner, high corner)] of each mesh, for a GLB without rotation or scale in its nodes. The names of parts with a
+    rotation go to `turned`."""
     data = open(path, "rb").read()
     doc = json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
     out = []
@@ -40,6 +41,8 @@ def parts(path):
         n = doc["nodes"][i]
         at = [a + b for a, b in zip(at, n.get("translation", (0, 0, 0)))]
         name = above + " " + clean(n.get("name", ""))
+        if "rotation" in n or "matrix" in n:
+            turned.append(n.get("name", "?"))
         if "mesh" in n:
             m = doc["meshes"][n["mesh"]]
             box = [doc["accessors"][p["attributes"]["POSITION"]] for p in m["primitives"]]
@@ -54,7 +57,10 @@ def parts(path):
 
 
 def check(path, d):
-    P, bad = parts(path), []
+    turned = []
+    P, bad = parts(path, turned), []
+    if turned and ("apart" in d or "open" in d):
+        bad.append(f"These parts have a rotation of their own, so nothing can move: {', '.join(turned[:8])}. Export with export_glb() of bl_util.py.")
     for k in ("close", "apart", "open"):
         if k in d and not (isinstance(d[k], list) and all(isinstance(s, dict) for s in d[k])):
             return [f'"{k}" must be a list: [{{...}}, {{...}}].']
@@ -133,7 +139,7 @@ if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     if sys.argv[2] == "--parts":
-        for n, a, b in parts(sys.argv[1]):
+        for n, a, b in parts(sys.argv[1], []):
             print(" ".join(dict.fromkeys(n.split())), [round((x + y) / 2, 4) for x, y in zip(a, b)], [round(y - x, 4) for x, y in zip(a, b)])
     else:
         faults = check(sys.argv[1], json.load(open(sys.argv[2])))

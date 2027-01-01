@@ -14,7 +14,7 @@ import math
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 
@@ -468,7 +468,20 @@ def fit_to_size(axis, metres, measure=None):
 
 
 def export_glb(path):
-    """Export the scene as GLB, metres, Y-up, modifiers applied."""
+    """Export the scene as GLB, metres, Y-up, modifiers applied. It also puts the rotation of each part into its points, because the
+    viewer can take a product apart or open it only if no part has a rotation of its own."""
+    turned = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.parent and not o.children and not o.animation_data
+              and o.matrix_world.to_quaternion().angle > 1e-5]
+    for o in turned:
+        flat = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))  # a mirror needs the old axes
+        place, turn, size = o.matrix_world.decompose()
+        flat.transform((turn.to_matrix() @ Matrix.Diagonal(size)).to_4x4())
+        if size.x * size.y * size.z < 0:
+            flat.flip_normals()
+        o.modifiers.clear()
+        o.data = flat
+        o.matrix_world = Matrix.Translation(place)
+    bpy.context.view_layer.update()
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True, export_yup=True)
 
 

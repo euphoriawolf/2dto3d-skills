@@ -1,4 +1,4 @@
-"""Make a plain human body for a figure, and save it for figure_util.py (skill v0.10). MIT licence.
+"""Make a plain human body for a figure, and save it for figure_util.py (skill v0.11). MIT licence.
 
 It calls the free MPFB add-on for Blender (MakeHuman). The body, its shapes and its skeleton are CC0, so you can use the
 result for all purposes. The code of the add-on is GPL, and this skill has no copy of it. SKILL.md shows how to install it.

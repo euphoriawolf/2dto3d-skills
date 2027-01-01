@@ -4,7 +4,7 @@ description: Build a realistic 3D model (GLB) of a real product from product pho
 license: MIT
 ---
 
-# Photo to model (2dto3D skill, v0.10)
+# Photo to model (2dto3D skill, v0.11)
 
 You build the model with code, on the user's computer: Blender Python for a product, CAD code for a
 part with exact dimensions. A fixed harness renders the exported GLB, and a judge measures it and
@@ -16,7 +16,7 @@ the folder of this file:
 ```bash
 B=https://2dto3d.app/skills/photo-to-model; mkdir -p scripts
 for f in functions functions-shoes functions-figures realism reviewer; do curl -fsS -o $f.md $B/$f.md; done
-for f in bl_util cad_util compare display doctor even_light figure_body figure_util hair_util judge light_check measure prep_texture render_check round sculpt_util shape_util sure tile_util tiles turn wrap_util; do curl -fsS -o scripts/$f.py $B/scripts/$f.py; done
+for f in bl_util cad_util compare display doctor even_light figure_body figure_face figure_util hair_util judge light_check measure prep_texture render_check round sculpt_util shape_util sure tile_util tiles turn wrap_util; do curl -fsS -o scripts/$f.py $B/scripts/$f.py; done
 ```
 
 ## Before you start
@@ -42,7 +42,7 @@ for f in bl_util cad_util compare display doctor even_light figure_body figure_u
   shows oval), follow the photo and tell the user.
 
 - **Report the stages,** if the 2dto3D MCP server is connected and has the tool `report_build`. Call it when the build
-  starts, after round 1, after the second look, and when the build is finished or stops. Send `skill_version: "0.10"`, and
+  starts, after round 1, after the second look, and when the build is finished or stops. Send `skill_version: "0.11"`, and
   the `build_id` from the first call. It sends the stage, the kind of product and the kind of problem, and no photos, names
   or text. It helps 2dto3D to correct what stops a build. If the user does not want it, do not call it. If a call fails,
   continue.
@@ -491,6 +491,12 @@ Read `functions-figures.md`. There are three files, and you run them in this ord
 2. **`figure.py`,** with `photo.run`: the pose, the clothes, the boots and the hair. It writes `parts.npz`.
 3. **`build.py`,** with `round.py`: the materials and the small hard parts. It loads `parts.npz` with `load_figure()`.
 
+For a cartoon, a game character or a toy with large eyes, start `figure.py` with `cartoon_head()` of `figure_face.py`, and make the eyes, the
+lashes and the eyebrows with `eyes()`. Read the size of the eyes, the colour of the irises and the tilt of the eyebrows in the picture.
+For a cheerful face, put these shapes in `body.json`: "mouth/mouth-angles-up": 1, "expression/units/caucasian/mouth-corner-puller": 0.4 and
+"head/head-age-decr": 0.5. Look at it with `fig.look("head.png", head=True)` before you make clothes. From the side, the nose and the chin
+must stand out. If the nose is flat, give `cartoon_head()` a larger `nose`.
+
 Work in this order:
 
 1. **Find the camera.** Read the scale from the height of the figure, and the elevation from the floor and the feet: if you see
@@ -511,7 +517,8 @@ Work in this order:
 8. **Make the boots before the trousers** if the trousers hang over them, then use `over()`. A strap that you see
    on a boot is `skin_band(..., boot=True)`, below the hem.
 9. **Make the hair from locks.** Find the parting, then `sweep()` to each side, then `back()`. Look at the hairline: the forehead and
-   the ears must be visible as in the picture. A ponytail or a braid is `tail()`, with a tie over its root.
+   the ears must be visible as in the picture. A ponytail or a braid is `tail()`, with a tie over its root. If a tie, a bun or a side parting
+   pulls the hair flat, end the locks at the tie and call `comb()`: it cuts the parting and the strands into the hair.
 10. **Call `hide()` for each garment.** The skin below it goes away, so it cannot come through.
 11. **Set the size in `build.py`** with `fit_to_size()`. The highest point is often a raised hand or the hair, and not the height
     that you gave to `pose()`.
@@ -523,11 +530,13 @@ These are the faults that such a figure usually has. Look for each one in the pi
 |---|---|
 | The clothes look like a wetsuit | More `gap`, and deeper folds |
 | The cloth looks like bark or like leather | Fewer and larger folds. Give cloth a roughness of 0.7 to 0.9 |
-| The hair looks like a helmet | More locks with different ends, and a hairline that is not straight |
+| The hair looks like a helmet | More locks with different ends, and a hairline that is not straight. For flat hair: `comb()` |
 | The armpit below a raised or open arm is too full | Less `gap` near the shoulder (trunk from t 0.6, arm to t 0.5), less `lift`, and a narrower chest in `body.json` |
 | The outline does not get better after two corrections of one place | Stop. Keep the better one, and put the difference on the approval list |
 | A hand on the hip floats | `elbow_near=False, wrist_near=False`, and the wrist on its pixel. Do not make the arm longer than `pose()` asks for |
-| The face looks sad or angry | `brow_tilt` in `skin_picture()`. Judge it on the head alone |
+| The face looks sad or angry | `brow_tilt` in `skin_picture()`, or in `eyes()` for a cartoon. Judge it on the head alone |
+| A cartoon looks like a real person with a large head | `cartoon_head()` and `eyes()`, and not only `sizes=` |
+| A hem or the edge of a sole is rough | `mesh(even=40)` for a garment, `relax()` for another part |
 | A thin layer has holes or a torn edge | A smaller `cell`, or a thickness of at least 1.5 cells |
 | Glasses, a hat or a strap are too large or float | Take the places from `face()` and `at()`, not from your eye |
 | A band goes away from the arm | `skin_band()` on skin, and `band()` on cloth |

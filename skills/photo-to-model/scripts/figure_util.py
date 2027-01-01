@@ -1,4 +1,4 @@
-"""A person or a character: pose a body to a picture, then make clothes, boots and hair on it (skill v0.10).
+"""A person or a character: pose a body to a picture, then make clothes, boots and hair on it (skill v0.11).
 
 Part of the 2dto3D photo-to-model skill. MIT licence. Run your figure.py with the `photo.run` command of doctor.py. It
 needs numpy, scipy and scikit-image, so it does not run in Blender. build.py then reads the parts with load_figure().
@@ -129,6 +129,7 @@ class Figure:
         self.bones = [str(b) for b in d["bones"]]
         self.at = {b: i for i, b in enumerate(self.bones)}
         self.rest_head, self.rest_tail, self.parent = d["head"], d["tail"], d["parent"]
+        self.smile = d["smile"] if "smile" in d.files else None  # from cartoon_head()
         self.parts, self.marked, self.hidden = {}, {}, np.zeros(len(self.rest), bool)
 
     # ------------------------------------------------------------ pose
@@ -141,6 +142,7 @@ class Figure:
         arms: elbow, wrist, hand (the pixel of the end of the middle finger). Optional: elbow_near, wrist_near (True: the joint is
         nearer to the camera than the joint before it), lift (degrees: raises the shoulder), palm (the direction that the
         palm looks to, a vector), fingers {1..5: (spread, curl)} in degrees, 1 = thumb.
+        spread: + moves a finger to the right of the picture, on the two hands. Use the opposite sign for the other hand.
         legs: knee, ankle. Optional: knee_near (default True), ankle_near (default False). If a joint is far
         from its pixel, try the other value of near. toes (degrees: + turns the toes out),
         raised (True: this foot is in the air).
@@ -382,10 +384,11 @@ class Figure:
             at["ear." + s] = (k * wide, h[level][(h[level, 0] * k).argmax(), 1], z)
         return out | {n: o + R @ np.asarray(p, float) for n, p in at.items()}
 
-    def look(self, path, photo=None, parts=None):
+    def look(self, path, photo=None, parts=None, head=False):
         """A quick picture, without Blender (about 5 seconds): the body and the parts so far over the photo, then from the front, the
         left, the back and the right. photo: the picture that the pixels of pose() come from. parts: names, or all of them. Use it
-        after pose(), before you make clothes, and after each part."""
+        after pose(), before you make clothes, and after each part. head=True: the head alone and large, from the front, the front left,
+        the left and the back (about 10 seconds)."""
         from PIL import Image
         q = self.quads[~self.hidden[self.quads].any(1)]
         items = [(self.v, np.r_[q[:, :3], q[:, [0, 2, 3]]], (222, 180, 152))]
@@ -403,11 +406,14 @@ class Figure:
             points, colours = [], []
             light = unit(view.to_camera - .7 * view.right + .7 * view.up)
             for v, t, tone in items:
+                if head:                                                       # only what is in the picture
+                    x, y, _ = view.pixel(v[t].mean(1))
+                    t = t[(np.abs((x - place[1]) * place[0] - wide / 2) < .6 * wide) & (np.abs((y - place[2]) * place[0] - high / 2) < .6 * high)]
                 a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
                 n = np.cross(b - a, c - a)
                 double = np.linalg.norm(n, axis=1)
                 shade = .35 + .7 * np.clip(n @ light / np.maximum(double, 1e-15) * (np.sign(n @ view.to_camera) if tone == tones[2] else 1), 0, 1)
-                many = np.clip(np.ceil(np.sqrt(double) * place[0] * view.k * 1.3), 1, 16).astype(int)
+                many = np.clip(np.ceil(np.sqrt(double) * place[0] * view.k * (1.1 if head else 1.3)), 1, 40 if head else 16).astype(int)
                 for k in np.unique(many):
                     m = many == k
                     for i in range(k + 1):
@@ -423,16 +429,18 @@ class Figure:
             return out
 
         sheets = []
-        if photo:
+        if photo and not head:
             image = Image.open(photo).convert("RGBA")
             image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image).convert("RGB")
             k = size / image.height
             back = np.asarray(image.resize((round(image.width * k), size)), float)
             top = draw(self.view, (k, 0, 0), back.shape[1], size)
             sheets.append(np.where(top < 0, back, .45 * back + .55 * top))
-        every = np.concatenate([v[np.unique(t)] for v, t, _ in items])
-        for azimuth in (0, 90, 180, 270):
-            view = View(self.view.k, (0, 0), 8, azimuth)
+        every = self.skin[self.skin_limb == LIMBS.index("head")] if head else np.concatenate([v[np.unique(t)] for v, t, _ in items])
+        if head:
+            every = every + .15 * (every - (every.min(0) + every.max(0)) / 2)      # space for the hair
+        for azimuth in (0, 45, 90, 180) if head else (0, 90, 180, 270):
+            view = View(self.view.k, (0, 0), 3 if head else 8, azimuth)
             x, y, _ = view.pixel(every)
             k = (size - 30) / max(np.ptp(x), np.ptp(y))
             wide = int(np.ptp(x) * k) + 40
@@ -442,7 +450,8 @@ class Figure:
         print(f"look at {path}")
 
     def hide(self, cloth, deep=.012):
-        """Remove the skin below a cloth, so that no skin comes through. A border of `deep` stays at each opening."""
+        """Remove the skin below a cloth, so that no skin comes through. A border of `deep` metres stays at each opening.
+        For a figure of 20 cm, give .003."""
         self.hidden |= cloth.covered(self.v, max(deep, 14 * self.unit))
 
     def save(self, path):
@@ -521,16 +530,21 @@ class Figure:
         return {"upper": g.mesh(upper), "sole": g.mesh(np.maximum(sole, -z) * k)}
 
     # ------------------------------------------------------------ face
-    def skin_picture(self, path, skin, lips=None, brows=None, cheeks=None, brow_tilt=0, brow_height=0, size=2048):
+    def skin_picture(self, path, skin, lips=None, brows=None, cheeks=None, brow_tilt=0, brow_height=0, size=2048, blush=None):
         """The colour of the skin with lips, eyebrows and warm cheeks, as a picture for photo_material(). Colours are 0 to 255.
         Look at the face alone and large after this, and correct the colours. A colour of None leaves that part out.
-        brow_tilt: + lifts the outer ends (angry or bold), - lifts the inner ends (sad or worried), about -4 to 4. brow_height: + is higher."""
+        brow_tilt: + lifts the outer ends (angry or bold), - lifts the inner ends (sad or worried), about -4 to 4. brow_height: + is higher.
+        blush: the colour of a round spot below the outer corner of each eye, for a cartoon or a doll. Use it in place of cheeks."""
         from PIL import Image
         from scipy.ndimage import distance_transform_edt
         R, o = self.turned["head"], self.head[self.at["head"]]
         u = self.unit * np.ptp((self.v[self.wt[:, self.at["head"]] > .2] - o) @ R[:, 2]) / (150 * self.unit)
         own = lambda n, end=False: ((self.tail if end else self.head)[self.at[n]] - o) @ R / u
         h = (self.v - o) @ R / u
+        eye = own("eye.L") - own("eye.R")
+        if self.smile is not None:
+            a, b = self.at["eye.L"], self.at["eye.R"]
+            h = h - self.smile * np.linalg.norm(eye) / np.linalg.norm(self.rest_head[a] - self.rest_head[b])
         mid = h[self.quads].mean(1)
         q = self.quads[(mid[:, 2] > -60) & (mid[:, 1] < 40) & ~self.eye[self.quads[:, 0]]]
         t = self.uv[(mid[:, 2] > -60) & (mid[:, 1] < 40) & ~self.eye[self.quads[:, 0]]]
@@ -548,6 +562,11 @@ class Figure:
         if cheeks is not None:
             for k in (1, -1):
                 lay(cheeks, np.exp(-(((x - k * 27) / 13) ** 2 + ((z - m[2] - 17) / 10) ** 2)) * (y < 0) * .35)
+        if blush is not None:
+            d = np.linalg.norm(eye)
+            for s_ in "LR":
+                e = own("eye." + s_)
+                lay(blush, np.exp(-(((x - e[0] - np.sign(e[0]) * .2 * d) / (.24 * d)) ** 2 + ((z - e[2] + .72 * d) / (.18 * d)) ** 2) ** 1.5) * (y < 0) * .5)
         if lips is not None:
             wide = abs(own("oris03.L", True)[0]) * 1.5
             top, low = abs(own("oris06")[2] - own("oris05", True)[2]) * .72, abs(own("oris01")[2] - own("oris01", True)[2]) * .78
@@ -576,6 +595,19 @@ class Figure:
 def _soft(a, sigma):
     from scipy.ndimage import gaussian_filter1d
     return gaussian_filter1d(np.asarray(a, float), sigma, mode="nearest")
+
+
+def relax(mesh, n=8, where=None):
+    """Make a mesh even and keep its size, for example the sole of a boot with a rough edge. n: about 4 to 40. where: a function of the
+    points that gives 0 (leave it) to 1 (even)."""
+    v, t = np.array(mesh[0], float), np.asarray(mesh[1])
+    e = np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]
+    count = np.maximum(np.bincount(e[:, 0], minlength=len(v)), 1)[:, None]
+    w = 1 if where is None else np.asarray(where(v), float)[:, None]
+    for i in range(2 * n):
+        near = np.stack([np.bincount(e[:, 0], v[e[:, 1], k], len(v)) for k in range(3)], 1) / count
+        v += (near - v) * (.6 if i % 2 == 0 else -.52) * w
+    return v, t
 
 
 class Grid:
@@ -668,9 +700,10 @@ class Cloth:
              trousers. A limb without an entry is not covered. A shirt covers the top of the legs as far as the hem.
     hem      the lower edge of a shirt, a jacket or a dress: t on the trunk (-.15 is over the hips), or a line of pixels.
     waist    the upper edge of trousers or a skirt: t on the trunk.
-    gap      the distance from the skin in metres, or {limb: [(t, gap), ...]}. Tight: 0.5 % of the height of the body. A shirt: 1.2 %.
+    gap      the distance from the skin in metres, or {limb: gap}, or {limb: [(t, gap), ...]}. Tight: 0.5 % of the height of the body. A shirt: 1.2 %.
              Loose trousers: 2 to 3 %. Give an outer garment a larger gap than the garment below it, by 1 % or more.
     join     how much it closes the hollows of the body, in metres (default 1.2 % of the height). A skirt needs more.
+             Too much pulls the cloth in to the body: then the garment below it comes through.
     thickness, open   the thickness at an opening, and how far you can look into the opening."""
 
     def __init__(self, fig, ends=(), hem=None, waist=None, gap=.002, cell=.0008, join=None, thickness=None, open=None):
@@ -682,7 +715,7 @@ class Cloth:
         used = [i for i, n in enumerate(LIMBS) if n in self.ends or (n == "trunk" and (hem is not None or waist is not None or "neck" in self.ends))
                 or (n.startswith("leg") and hem is not None) or (n.startswith("foot") and n.replace("foot", "leg") in self.ends)]
         self.used = np.isin(np.arange(len(LIMBS)), used)
-        gaps = gap if isinstance(gap, dict) else {}
+        gaps = {k: r if np.ndim(r) else [(0, r)] for k, r in gap.items()} if isinstance(gap, dict) else {}
         base = max((max(g for _, g in r) for r in gaps.values()), default=0) if gaps else gap
         g_ = np.full(len(fig.skin), base if not gaps else min(g for r in gaps.values() for _, g in r), float)
         for limb, rows in gaps.items():
@@ -800,12 +833,16 @@ class Cloth:
         self.f = np.minimum(g.blur(self.f, .5 * g.cell), self.skin - 1.2 * self.u)
         return self
 
-    def mesh(self):
-        """The garment: closed inside, with a real opening at each edge."""
+    def mesh(self, even=0):
+        """The garment: closed inside, with a real opening at each edge. even: 30 to 40 takes the small notches out of each edge."""
         k = 1.2 * self.grid.cell
         s = only(self.f, -self.cover, k)
         hollow = only(self.f + self.thick, self.cover - self.open, k)
-        return self.grid.mesh(only(s, -hollow, k))
+        v, t = self.grid.mesh(only(s, -hollow, k))
+        if even:
+            at_edge = lambda p: 1 - np.clip(self.grid.read(self.cover, p) / self.grid.cell / 5 - .4, 0, 1)
+            v, t = relax((v, t), even, at_edge)
+        return v, t
 
     def uv(self, mesh, tile=.02):
         """Cloth directions for fig.add(): across goes around the body or the limb, up goes along it. tile: the real size of one tile of
@@ -1032,7 +1069,7 @@ class Hair:
         q, n = ((fig.skin[m] - self.o) @ self.R - self.c) / self.u, fig.skin_normal[m] @ self.R
         ear = np.min([np.linalg.norm((q - (k * (r[0] / self.u + 3), 4, -r[2] / self.u * .68)) / (15, 14, 24), axis=1) for k in (1, -1)], 0) < 1
         self.skull = q[~ear], n[~ear]
-        self.full, self.locks = full, []
+        self.full, self.locks, self.combed = full, [], None
 
     def edge(self, around):
         return np.interp((np.asarray(around) + 180) % 360 - 180, self.line[:, 0], self.line[:, 1])
@@ -1051,13 +1088,57 @@ class Hair:
             self.lock(tuple(a), (e, self.edge(e) + past + self.rng.uniform(-loose, loose)), width, height, lift, tip, curl)
 
     def back(self, rows=3, n=18, around=(88, 272), length=0):
-        """The sides and the back: rows of locks from the crown, the lowest row first."""
+        """The sides and the back: rows of locks from the crown, the lowest row first. length: + makes them longer. -7 to -10 removes
+        the loose ends at the nape, for short hair."""
         for row in range(rows):
             for e in np.linspace(*around, n - 2 * row) + self.rng.uniform(-4, 4, n - 2 * row):
                 self.lock((e * .6 + 72 + self.rng.uniform(-8, 8), 7 + self.rng.uniform(0, 5)), (e, self.edge(e) + length - 22 * row + self.rng.uniform(-6, 6)),
                           13 - row, 6.5, 5.5 + 2.3 * row, -1.5 if row == 0 else 1, self.rng.uniform(-7, 7))
         for i in range(9):
             self.lock((i * 40, 3), (i * 40 + 25, 38 + self.rng.uniform(-5, 8)), 13, 5, 5.5 + 2.3 * (rows - 1), 0, 10)
+
+    def comb(self, left, right=None, part=None, lines=9, depth=1.0):
+        """Smooth hair with grooves, for hair that a tie, a bun or a band pulls to one place. Without it, mesh() gives free locks.
+        left, right: the place that the strands go to on each side of the parting, (around, down) in degrees: the tie, or the nape (180, 125).
+        Give only `left` if all hair goes to one place. part: the parting at the forehead, in degrees around, -50 to 50, - is to the right of
+        the figure. None: no parting.
+        lines: grooves on one side. depth: 1 = about 1.5 % of the width of the head."""
+        self.combed = left, right or left, part, lines, depth
+
+    def _grooves(self, v, t):
+        """The combed hair in units of the head: (points, triangles, depth of the groove 0 to 1)."""
+        from scipy.spatial import cKDTree
+        left, right, part, lines, depth = self.combed
+        far = np.linalg.norm(v, axis=1)                                       # a point that stands out of its neighbours is a spike
+        near = np.median(far[cKDTree(v).query(v, k=60)[1]], 1)
+        v = v * np.where(far > near + 1.2, near / far, 1)[:, None]
+        v, t = relax((v, t), 9)
+        n, m = len(v), len(t)                                                 # four triangles for each one: a groove needs a clean edge
+        u, i = np.unique(np.sort(np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]], 1), axis=0, return_inverse=True)
+        i = i.ravel() + n
+        a, b, c = i[:m], i[m:2 * m], i[2 * m:]
+        v = np.r_[v, v[u].mean(1)]
+        t = np.r_[np.c_[t[:, 0], a, c], np.c_[a, t[:, 1], b], np.c_[c, b, t[:, 2]], np.c_[a, b, c]]
+        v, t = relax((v, t), 2)
+        normal = np.zeros_like(v)
+        for k in range(3):
+            np.add.at(normal, t[:, k], np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]))
+        d = unit(v - (v.max(0) + v.min(0)) / 2)
+
+        def strands(place, phase):
+            a, b = np.radians(place)
+            p = np.array([math.sin(b) * math.sin(a), -math.sin(b) * math.cos(a), math.cos(b)])
+            s = unit(np.cross(p, [0, 1, 0]) if abs(p[1]) < .95 else np.cross(p, [1, 0, 0]))
+            turn_, away = np.arctan2(d @ s, d @ np.cross(p, s)), np.sqrt(np.clip(1 - (d @ p) ** 2, 0, 1))
+            k = turn_ / np.pi * lines + .22 * np.sin(3 * turn_ + phase)        # not all the same width
+            gap = np.abs(k - np.round(k)) / lines * np.pi * away
+            return np.exp(-(gap / .03) ** 2) * np.clip((away - .3) / .3, 0, 1)
+        g = .75 * strands(left, 0)
+        if part is not None:
+            side = d[:, 0] - math.sin(math.radians(part))
+            g = np.where(side > 0, g, .75 * strands(right, 1.3)) * np.clip(np.abs(side) / .12, 0, 1)
+            g = np.maximum(g, np.exp(-(side / .045) ** 2) * (d[:, 2] > .1) * np.clip((.6 - d[:, 1]) / .25, 0, 1))
+        return v - unit(normal) * (1.9 * depth * g)[:, None], t, g
 
     def mesh(self):
         """(mesh, uv) for fig.add(name, *hair.mesh()). Use hair_material() of hair_util.py: across is the tone, up is root to tip."""
@@ -1109,6 +1190,12 @@ class Hair:
         for s in (1, -1):  # the ears stay free
             ear = (np.linalg.norm((p - (s * (r[0] + 3), 4, -r[2] * .68)) / (20, 17, 23), axis=1) - 1) * 18
             f = only(f, -ear, 3)
+        if self.combed:
+            k = 3 * g.cell                                                     # go out, become smooth, come back: no holes between the locks
+            f = g.true(g.blur(g.true(np.clip(f, -4 * k, 4 * k)) - k, .8 * g.cell)) + k
+            v, t, groove = self._grooves(*g.mesh(g.blur(f, 1.2 * g.cell), small=.25))
+            uv = np.stack([np.full(t.shape, .52), .62 - .46 * groove[t]], -1)  # the grooves are dark
+            return ((v * u + self.c) @ self.R.T + self.o, t), uv
         v, t = g.mesh(f)
         near = lambda q: g.read(q, v, 0)
         uv = np.stack([near(tone), np.clip(near(along), .02, .98)], 1)[t]
@@ -1116,10 +1203,11 @@ class Hair:
         return ((v * u + self.c) @ self.R.T + self.o, t), uv
 
 
-def tail(points, width, depth=None, n=34, seed=3):
+def tail(points, width, depth=None, n=34, seed=3, even=False):
     """A ponytail, a braid end, a horse tail or a tassel: tapered locks around a curved line. It gives (mesh, uv) for fig.add(name, *tail(...)).
     points: 4 to 8 points in space, root first. From the picture: fig.view.point(px, py, near). width: half sizes across the picture, one
-    for each point, in metres. depth: the same to the camera, or None for 0.8 of the width. Put a tie or a band over the root."""
+    for each point, in metres. depth: the same to the camera, or None for 0.8 of the width. Put a tie or a band over the root.
+    even: True for one colour, to fit hair with comb()."""
     from scipy.interpolate import CubicSpline
     rng = np.random.default_rng(seed)
     P = np.asarray(points, float).reshape(-1, 3)
@@ -1154,7 +1242,8 @@ def tail(points, width, depth=None, n=34, seed=3):
         along = np.r_[np.repeat(t, sides), 0, end]
         faces.append(mine + k * len(v))
         points.append(v)
-        uvs.append(np.stack([np.full(mine.shape, rng.uniform(.15, .9)), .02 + .96 * along[mine]], -1))
+        tone = rng.uniform(.15, .9)
+        uvs.append(np.stack([np.full(mine.shape, .45 + .15 * tone if even else tone), .02 + .96 * along[mine]], -1))
     return (np.concatenate(points), np.concatenate(faces)), np.concatenate(uvs)
 
 

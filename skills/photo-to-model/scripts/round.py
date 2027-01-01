@@ -1,4 +1,4 @@
-"""One command for one round of the photo-to-model skill (v0.10). MIT licence.
+"""One command for one round of the photo-to-model skill (v0.11). MIT licence.
 
 Put build.py in your work folder. It must export the GLB to the path in sys.argv[-1]. Then:
   python3 round.py 1 --photo front.png=0,0 --known height=0.19
@@ -240,6 +240,8 @@ def work(a):
         if code or not os.path.exists(model):
             print(f"THE BUILD FAILED (exit code {code}). The full log is logs/build{n}.log")
             return 1
+    if not a.checks_only:
+        copy([p for e in ("py", "json") for p in glob.glob(f"*.{e}") if p != "judge.json"], f"source{n}")
     rc = os.path.join(HERE, "render_check.py")
     jobs = {"views": ["--fast"] if n > 1 else [], "match": [*(["--hide", a.added] if a.added else []), "--match", *a.photo, *a.reference], "close": ["--close"],
             "around": ["--around"], "clay": ["--clay"]}
@@ -261,6 +263,8 @@ def work(a):
     r = load(f"{check}/report.json", {})
     print(f"size {r.get('size_cm')} cm, {r.get('triangles')} triangles, {os.path.getsize(model) / 1048576:.1f} MB, "
           f"{r.get('objects')} objects, problems: {r.get('problems') or 'none'}")
+    if (r.get("triangles") or 0) > 300000:
+        print("TOO MANY TRIANGLES: the limit is 300000. Lower the numbers in load_figure() or the bevels before the next round.")
     if n == 1:
         tool("compare.py", check, *paths, *bg)
         for name, s in load(f"{check}/compare.json", {}).items():
@@ -342,6 +346,8 @@ def deliver(a, best, v=None, faults=None):
     copy(sheets(f"check{best}"), a.save)
     copy([f"check{best}/report.json"], a.save)
     copy([p for e in ("py", "png", "json", "md") for p in glob.glob(f"*.{e}") if p != "result.json"], a.save)
+    if best != n:                                                              # the source files of the model that we deliver
+        copy([p for p in glob.glob(f"source{best}/*") if os.path.basename(p) not in ("faults.json", "notes.json")], a.save)
     r, notes, times = load(f"check{best}/report.json", {}), load("notes.json", {}), load("logs/times.json", [0])
     peak = max(peak_memory(), load("logs/peak.json", 0)) / (1048576 if sys.platform == "darwin" else 1024)
     started = load("logs/start.json", time.time())
